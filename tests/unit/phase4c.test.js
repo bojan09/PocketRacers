@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildTrack3D } from '../../src/world/track3d.js';
 import testTrack from '../../src/data/tracks/testTrack.js';
 import { TRACKS } from '../../src/data/tracks/index.js';
-import { makeVehicle, VEHICLES } from '../../src/data/vehicles.js';
+import { makeVehicle, ORIGINALS } from '../../src/data/vehicles.js';
 import { TOPPERS } from '../../src/data/kits.js';
 import { DrivingSession } from '../../src/sim/session.js';
 import { Race } from '../../src/sim/race.js';
@@ -29,7 +29,7 @@ const partTop = (p) => (p.box ? p.box[1] + p.box[4] : p.sphere ? p.sphere[1] + p
 const partBottom = (p) => (p.box ? p.box[1] - p.box[4] : p.sphere ? p.sphere[1] - p.sphere[4] : p.cyl ? p.cyl[1] - p.cyl[4] : p.limb ? Math.min(p.limb[1], p.limb[4]) - p.limb[6] : Math.min(...p.prism[2].map((q) => q[0])));
 
 test('roof toppers: on every vehicle they sit on top, touching the roof', () => {
-  for (const v of VEHICLES) {
+  for (const v of ORIGINALS) {
     const plain = makeVehicle(v.id).model;
     const roof = Math.max(...plain.body.map((s) => s[3]), ...(plain.cabin || []).map((c) => c[4]));
     for (const kind of Object.keys(TOPPERS)) {

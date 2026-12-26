@@ -23,6 +23,10 @@
  *  intake     induction roar [level, Hz]; whine = [x crank speed, level]
  *  drive      soft-clip amount; level = output trim
  *  jake       engine brake: hard pulses when lifting off at revs (big trucks)
+ *  tones      steady partials [[x crank speed, level, square?], ...]: motor
+ *             whine, turbine spool, arcade square waves
+ *  roar       continuous airflow [level, base Hz, extra Hz at full revs]:
+ *             fans, jets and rockets
  */
 export const VOICES = {
   i4: { cyl: 4, pattern: [1, 0.93, 1, 0.95], ring: 190, decay: 0.006, res: [[380, 2, 1], [1500, 3, 0.45]], muffler: [800, 0.24, 900], noise: 0.3, knock: 0, intake: [0.28, 2300], whine: null, drive: 1.8, level: 0.62 },
@@ -36,6 +40,24 @@ export const VOICES = {
   diesel: { cyl: 6, pattern: [1, 0.92, 0.97, 0.9, 1, 0.94], ring: 90, decay: 0.013, res: [[130, 1.5, 1], [520, 2, 0.5]], muffler: [330, 0.3, 450], noise: 0.5, knock: 0.55, intake: [0.18, 900], whine: null, drive: 2.8, level: 0.95, jake: true },
   bus: { cyl: 6, pattern: [1, 0.95, 0.98, 0.94, 1, 0.96], ring: 105, decay: 0.012, res: [[150, 1.5, 1], [600, 2, 0.45]], muffler: [360, 0.28, 420], noise: 0.42, knock: 0.32, intake: [0.16, 1000], whine: null, drive: 2.4, level: 0.75 },
   tractor: { cyl: 3, pattern: [1, 0.78, 0.9], ring: 70, decay: 0.018, res: [[105, 1.5, 1], [420, 2, 0.6]], muffler: [300, 0.35, 380], noise: 0.55, knock: 0.7, intake: [0.12, 800], whine: null, drive: 3, level: 1.05 },
+  i3: { cyl: 3, pattern: [1, 0.86, 0.94], ring: 210, decay: 0.007, res: [[340, 2, 1], [1300, 3, 0.5]], muffler: [760, 0.24, 900], noise: 0.34, knock: 0, intake: [0.3, 2100], whine: null, drive: 1.9, level: 0.7 },
+  i5: { cyl: 5, pattern: [1, 0.72, 0.95, 0.78, 0.9], ring: 200, decay: 0.0065, res: [[330, 2.4, 1], [1250, 3, 0.6]], muffler: [820, 0.26, 1100], noise: 0.34, knock: 0, intake: [0.34, 2200], whine: [2.2, 0.03], drive: 2.5, level: 0.72 },
+  i6: { cyl: 6, pattern: [1, 0.95, 0.98, 0.94, 1, 0.96], ring: 215, decay: 0.0055, res: [[400, 2.4, 1], [1500, 3, 0.5]], muffler: [820, 0.28, 1100], noise: 0.24, knock: 0, intake: [0.3, 2400], whine: [2.8, 0.04], drive: 2.2, level: 0.68 },
+  flat4: { cyl: 4, offsets: [0, 0.22, 0.5, 0.72], pattern: [1, 0.62, 0.95, 0.66], ring: 140, decay: 0.009, res: [[210, 1.8, 1], [840, 2.4, 0.5]], muffler: [560, 0.2, 900], noise: 0.38, knock: 0, intake: [0.28, 1700], whine: null, drive: 2.6, level: 0.8 },
+  v12: { cyl: 12, pattern: [1, 0.98, 0.99, 0.97, 1, 0.98, 0.99, 0.97, 1, 0.98, 0.99, 0.97], ring: 430, decay: 0.0024, res: [[800, 3, 1], [3000, 3, 0.65]], muffler: [2000, 0.42, 1600], noise: 0.13, knock: 0, intake: [0.4, 3600], whine: [3.6, 0.04], drive: 1.9, level: 0.62 },
+  v12old: { cyl: 12, pattern: [1, 0.92, 0.97, 0.9, 0.99, 0.93, 0.96, 0.9, 1, 0.92, 0.97, 0.91], ring: 260, decay: 0.0038, res: [[460, 2.4, 1], [1800, 3, 0.6]], muffler: [1000, 0.3, 1300], noise: 0.24, knock: 0, intake: [0.42, 2500], whine: null, drive: 2.1, level: 0.68 },
+  v16: { cyl: 16, pattern: [1, 0.8, 0.95, 0.84, 1, 0.78, 0.92, 0.86, 1, 0.8, 0.95, 0.84, 1, 0.78, 0.92, 0.86], ring: 230, decay: 0.0034, res: [[320, 2, 1], [1250, 2.6, 0.5]], muffler: [700, 0.24, 1100], noise: 0.26, knock: 0, intake: [0.44, 2000], whine: [4.2, 0.06], drive: 2.6, level: 0.76 },
+  rotary: { cyl: 6, pattern: [1, 0.9, 1, 0.9, 1, 0.9], ring: 330, decay: 0.004, res: [[620, 3, 1], [2300, 3, 0.8]], muffler: [1500, 0.36, 1500], noise: 0.42, knock: 0.05, intake: [0.3, 2800], whine: null, drive: 3, level: 0.9 },
+  twostroke: { cyl: 4, offsets: [0, 0.25, 0.5, 0.75], pattern: [1, 0.7, 1, 0.7], ring: 420, decay: 0.0042, res: [[520, 4, 1], [1400, 4, 0.7]], muffler: [1300, 0.3, 800], noise: 0.5, knock: 0.08, intake: [0.18, 2600], whine: null, drive: 2.4, level: 0.7 },
+  diesel4: { cyl: 4, pattern: [1, 0.9, 0.96, 0.88], ring: 100, decay: 0.012, res: [[150, 1.6, 1], [600, 2, 0.5]], muffler: [380, 0.3, 480], noise: 0.48, knock: 0.6, intake: [0.18, 1100], whine: null, drive: 2.8, level: 0.92 },
+  electric: { cyl: 6, pattern: [0.1, 0.09, 0.1, 0.09, 0.1, 0.09], ring: 700, decay: 0.002, res: [[900, 2, 0.4], [2400, 3, 0.3]], muffler: [2600, 0.3, 1200], noise: 0.1, knock: 0, intake: null, whine: [8, 0.05], tones: [[6, 0.13], [9, 0.07], [3, 0.09], [18, 0.02]], roar: [0.03, 900, 1600], drive: 1.2, level: 1.6 },
+  hover: { cyl: 5, pattern: [0.2, 0.16, 0.18, 0.16, 0.19], ring: 160, decay: 0.008, res: [[220, 2, 0.6], [900, 2, 0.4]], muffler: [900, 0.3, 700], noise: 0.4, knock: 0, intake: null, whine: [7, 0.03], tones: [[2, 0.14], [2.03, 0.12], [4, 0.06], [6.1, 0.03]], roar: [0.2, 500, 900], drive: 1.4, level: 0.95 },
+  turbine: { cyl: 8, pattern: [0.08, 0.07, 0.08, 0.07, 0.08, 0.07, 0.08, 0.07], ring: 500, decay: 0.003, res: [[700, 2, 0.4], [2600, 3, 0.4]], muffler: [2400, 0.35, 1500], noise: 0.2, knock: 0, intake: null, whine: [11, 0.05], tones: [[5, 0.08], [7.5, 0.06], [1, 0.05]], roar: [0.5, 700, 1700], drive: 1.5, level: 1.3 },
+  jet: { cyl: 8, pattern: [0.16, 0.12, 0.15, 0.13, 0.16, 0.12, 0.15, 0.13], ring: 90, decay: 0.012, res: [[130, 1.4, 1], [700, 2, 0.4]], muffler: [900, 0.3, 2200], noise: 0.8, knock: 0, intake: null, whine: [9, 0.06], tones: [[6, 0.05], [8.7, 0.03]], roar: [1.0, 260, 900], drive: 1.6, level: 0.95 },
+  rocket: { cyl: 8, pattern: [0.4, 0.3, 0.36, 0.28, 0.42, 0.3, 0.34, 0.32], ring: 60, decay: 0.016, res: [[90, 1.3, 1], [420, 1.6, 0.6]], muffler: [700, 0.3, 2400], noise: 1, knock: 0.1, intake: null, whine: null, tones: null, roar: [1.4, 160, 500], drive: 0.7, level: 0.42 },
+  prop: { cyl: 7, pattern: [1, 0.7, 0.9, 0.75, 1, 0.68, 0.86], ring: 95, decay: 0.011, res: [[140, 1.6, 1], [560, 2, 0.5]], muffler: [420, 0.3, 700], noise: 0.45, knock: 0.05, intake: [0.14, 1200], whine: null, tones: [[2, 0.12], [4, 0.05]], roar: [0.22, 300, 500], drive: 2.8, level: 0.85 },
+  steam: { cyl: 4, pattern: [1, 0.8, 0.95, 0.78], ring: 240, decay: 0.03, res: [[420, 1.2, 0.5], [1600, 1.4, 0.6]], muffler: [1800, 0.5, 900], noise: 2.2, knock: 0, intake: null, whine: null, tones: [[1, 0.05]], roar: [0.1, 1800, 900], drive: 1.6, level: 0.6 },
+  arcade: { cyl: 4, pattern: [0.3, 0.2, 0.28, 0.2], ring: 500, decay: 0.004, res: [[600, 2, 0.5], [2000, 3, 0.4]], muffler: [2800, 0.3, 1200], noise: 0.1, knock: 0, intake: null, whine: null, tones: [[2, 0.12, 1], [3, 0.06, 1], [1, 0.08, 1]], roar: null, drive: 1.3, level: 1.1 },
 };
 
 /** Small, stable differences between vehicles sharing an engine type. */
@@ -102,6 +124,8 @@ export class EngineVoice {
     this.muffler2 = new Biquad();
     this.knockHp = new Biquad().set('hp', 2500, 0.7, sampleRate);
     this.intakeBp = new Biquad();
+    this.roarBp = new Biquad();
+    this.tonePhase = new Float64Array(6);
     this.dc = new Biquad().set('hp', 25, 0.7, sampleRate);
     this.gain = 0;
     this.rpm = 900;
@@ -129,6 +153,7 @@ export class EngineVoice {
     V.res.forEach(([f, q], i) => this.res[i].set('bp', f * this.pitch, q, this.sr));
     if (V.intake) this.intakeBp.set('bp', V.intake[1] * this.pitch, 1.2, this.sr);
     this.tuned = -1;
+    this.roarTuned = -1e6;
   }
 
   /**
@@ -170,6 +195,18 @@ export class EngineVoice {
     const whineStep = V.whine ? (2 * Math.PI * (rpm / 60) * V.whine[0]) / sr : 0;
     const whineAmp = V.whine ? V.whine[1] * rpmFrac * rpmFrac * (0.4 + 0.6 * throttle) : 0;
     const intakeAmp = V.intake ? V.intake[0] * throttle * Math.pow(rpmFrac, 1.4) : 0;
+    // Motors, fans and jets: steady partials and airflow. Both swell with load.
+    const tones = V.tones;
+    const toneAmp = tones ? 0.35 + 0.35 * rpmFrac + 0.5 * throttle * (0.5 + 0.5 * rpmFrac) : 0;
+    const toneStep = (rpm / 60) / sr;
+    const roarAmp = V.roar ? V.roar[0] * (0.22 + 0.4 * rpmFrac + 0.7 * throttle) : 0;
+    if (V.roar) {
+      const rf = V.roar[1] + V.roar[2] * rpmFrac;
+      if (Math.abs(rf - this.roarTuned) > 20) {
+        this.roarBp.set('bp', rf * this.pitch, 0.7, sr);
+        this.roarTuned = rf;
+      }
+    }
     const gStep = (gain - this.gain) / n;
     const P = this.pulses;
     for (let i = 0; i < n; i++) {
@@ -212,6 +249,16 @@ export class EngineVoice {
         if (this.whinePhase > 6.283185307) this.whinePhase -= 6.283185307;
         x += Math.sin(this.whinePhase) * whineAmp;
       }
+      if (tones) {
+        for (let k = 0; k < tones.length; k++) {
+          let q = this.tonePhase[k] + toneStep * tones[k][0] * this.pitch;
+          if (q >= 1) q -= Math.floor(q);
+          this.tonePhase[k] = q;
+          const wave = tones[k][2] ? (q < 0.5 ? 0.7 : -0.7) : Math.sin(q * 6.283185307);
+          x += wave * tones[k][1] * toneAmp;
+        }
+      }
+      if (roarAmp) x += this.roarBp.run(this.rand()) * roarAmp;
       // Soft clip for grit, block DC, volume.
       x = Math.tanh(x * V.drive) / V.drive;
       this.gain += gStep;

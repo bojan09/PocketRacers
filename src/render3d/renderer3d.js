@@ -9,8 +9,12 @@ import {
   createProgram,
   uploadMesh,
   deleteMesh,
+  uploadPacked,
   bindLitMesh,
   bindPositions,
+  drawMesh,
+  instancing,
+  withDefines,
   createSoftTexture,
   createDetailTexture,
   createShadowMap,
@@ -29,7 +33,8 @@ import { makeFrame } from '../world/track3d.js';
 import { buildTerrain } from './terrain.js';
 import { buildTrackChunks } from './trackMesh.js';
 import { buildMountains, buildCloudPuffs } from './environment.js';
-import { buildCarBody, buildWheel } from './carModel.js';
+import { buildFleetCar, buildOriginalCar, Suspension, WHEELS_URL } from './carMeshes.js';
+import { ModelStore } from './modelStore.js';
 import { windmillSails, starModel, MODEL_BUILDERS } from './models.js';
 import { MeshBuilder } from '../gl/meshBuilder.js';
 import { ANIMAL_MODELS } from './animals.js';
@@ -51,11 +56,13 @@ const FIREWORK_COLOURS = [
 ];
 const TRAIL_LIFE = 0.5; // seconds a nitro trail sample stays visible
 const GOLD = [1, 0.82, 0.25];
+const BLACK = [0, 0, 0];
+const CALM = [1, 0, 0.12];
 
 const QUALITY = {
-  high: { dprCap: 2, fogScale: 1, particles: 1, clouds: true, shadow: 2048, shadowRange: 36, shadowSoft: 1 },
-  medium: { dprCap: 1.5, fogScale: 0.85, particles: 0.6, clouds: true, shadow: 1024, shadowRange: 30, shadowSoft: 0 },
-  low: { dprCap: 1, fogScale: 0.65, particles: 0.3, clouds: false, shadow: 0, shadowRange: 0 },
+  high: { dprCap: 2, fogScale: 1, particles: 1, clouds: true, shadow: 2048, shadowRange: 36, shadowSoft: 1, carLod: 30, props: 1 },
+  medium: { dprCap: 1.5, fogScale: 0.85, particles: 0.6, clouds: true, shadow: 1024, shadowRange: 30, shadowSoft: 0, carLod: 18, props: 0.8 },
+  low: { dprCap: 1, fogScale: 0.65, particles: 0.3, clouds: false, shadow: 0, shadowRange: 0, carLod: 7, props: 0.55, simple: true },
 };
 const DEG = Math.PI / 180;
 
@@ -66,7 +73,6 @@ export class Renderer3D {
     this.octx = overlay.getContext('2d');
     this.track = track;
     this.carDef = carDef;
-    this.trafficDefs = traffic; // [{model, paint}]
     this.quality = QUALITY.high;
     this.reduceEffects = false;
     const gl = createContext(canvas, { antialias: true });
@@ -75,8 +81,17 @@ export class Renderer3D {
     this.rand = mulberry32(5);
     this.time = 0;
 
-    this.lit = createProgram(gl, LIT_VS, LIT_FS, ['aPos', 'aNormal', 'aColor', 'aMat']);
+    this.inst = instancing(gl);
+    this.programs = {};
+    this.selectPrograms();
     this.depth = createProgram(gl, DEPTH_VS, DEPTH_FS, ['aPos']);
+    if (this.inst) {
+      this.depthInst = createProgram(gl, withDefines(DEPTH_VS, ['INSTANCED']), DEPTH_FS, ['aPos', , , , 'aInst', 'aInst2']); // eslint-disable-line no-sparse-arrays
+      this.inst.divisor(4, 1);
+      this.inst.divisor(5, 1);
+    }
+    this.models = new ModelStore();
+    this.planes = new Float32Array(16);
     this.sky = createProgram(gl, SKY_VS, SKY_FS, ['aPos']);
     this.fx = createProgram(gl, FX_VS, FX_FS, ['aPos', 'aColor', 'aUv']);
     this.softTex = createSoftTexture(gl);
@@ -91,11 +106,11 @@ export class Renderer3D {
 
     // --- Cars ---------------------------------------------------------------
     this.player = null;
+    this.playerSprings = new Suspension();
+    this.wheelsReady = this.models.load(WHEELS_URL, { pin: true });
     this.setVehicle(carDef);
-    this.trafficMeshes = traffic.map(({ model, paint }) => {
-      const body = buildCarBody(model, paint);
-      return { body: uploadMesh(gl, body.body), brake: null, wheel: uploadMesh(gl, buildWheel(model, paint)), anchors: body.anchors };
-    });
+    this.trafficDefs = traffic; // vehicle definitions of the everyday cars
+    this.trafficMeshes = [];
 
     // --- FX -----------------------------------------------------------------
     this.particles = new Particles();
@@ -125,7 +140,7 @@ export class Renderer3D {
     this.lightProj = mat4.create();
     this.lightVP = mat4.create();
     this.shadowCenter = [0, 0, 0];
-    this.carDraws = Array.from({ length: 32 }, () => ({ meshes: null, m: mat4.create64(), spin: 0, steer: 0, brake: false }));
+    this.carDraws = Array.from({ length: 40 }, () => ({ meshes: null, m: mat4.create64(), body: mat4.create64(), spin: 0, steer: 0, brake: false, droop: 0, far: false }));
     this.carDrawCount = 0;
     this.wheelM = mat4.create64();
     this.frame = makeFrame();
@@ -155,9 +170,28 @@ export class Renderer3D {
 
   setQuality(name) {
     this.quality = QUALITY[name] || QUALITY.high;
+    this.selectPrograms();
     this.particles.quality = this.quality.particles;
     if (this.env?.weather && this.env.weather !== 'none') this.weather = new Weather(this.env.weather, this.quality.particles + 0.2);
     this.resize();
+  }
+
+  /** Shader programs for the current quality (weak devices get simpler ones). */
+  selectPrograms() {
+    const gl = this.gl;
+    const low = !!this.quality.simple;
+    const key = low ? 'low' : 'full';
+    if (!this.programs[key]) {
+      const defs = low ? ['LOW'] : [];
+      const names = ['aPos', 'aNormal', 'aColor', 'aMat'];
+      const make = (extra, attribs) => createProgram(gl, withDefines(LIT_VS, [...defs, ...extra]), withDefines(LIT_FS, [...defs, ...extra]), attribs);
+      this.programs[key] = {
+        lit: make([], names),
+        car: make(['CAR'], names),
+        prop: this.inst ? make(['INSTANCED'], [...names, 'aInst', 'aInst2']) : null,
+      };
+    }
+    Object.assign(this, { lit: this.programs[key].lit, carProg: this.programs[key].car, propProg: this.programs[key].prop });
   }
 
   /** Build (or rebuild for another map) all static world geometry. */
@@ -236,34 +270,90 @@ export class Renderer3D {
     for (const m of [...this.chunks, ...this.terrainTiles, this.water, this.mountains, this.sails, this.starMesh, this.coneMesh, ...Object.values(this.animalMeshes), ...Object.values(this.propMeshes)]) deleteMesh(gl, m);
   }
 
-  /** GPU meshes for a vehicle (and the trailer it tows, if any). */
+  /**
+   * GPU meshes for a vehicle (and the trailer it tows, if any). Blender-built
+   * vehicles load their model file on demand: the returned object is usable
+   * at once and fills in when the file arrives.
+   */
   vehicleMeshes(def) {
-    const gl = this.gl;
-    const body = buildCarBody(def.model, def.paint);
-    const m = { body: uploadMesh(gl, body.body), brake: uploadMesh(gl, body.brake), wheel: uploadMesh(gl, buildWheel(def.model, def.paint)), anchors: body.anchors, spin: 0 };
-    const tow = def.model.tow;
+    const wheels = this.models.peek(WHEELS_URL);
+    const m = { spin: 0, springs: new Suspension() };
+    const build = (w) => {
+      if (def.glb) return buildFleetCar(def, this.models.peek(def.glb), w);
+      return buildOriginalCar(def.model, def.paint, w);
+    };
+    this.fillVehicle(m, build(wheels));
+    const waits = [];
+    if (!wheels) waits.push(this.wheelsReady);
+    if (def.glb && !m.ready) waits.push(this.models.load(def.glb));
+    if (waits.length) {
+      m.loading = Promise.all(waits).then(() => {
+        if (m.freed) return;
+        this.emptyVehicle(m);
+        this.fillVehicle(m, build(this.models.peek(WHEELS_URL)));
+        this.onVehicleReady?.(m);
+      });
+    }
+    const tow = def.model?.tow;
     if (tow) {
-      const paint = { ...def.paint, livery: 'clean' };
-      const tb = buildCarBody(tow.trailer, paint);
-      m.trailer = {
-        body: uploadMesh(gl, tb.body),
-        brake: uploadMesh(gl, tb.brake),
-        wheel: uploadMesh(gl, buildWheel(tow.trailer, paint)),
-        anchors: tb.anchors,
-        hitch: tow.hitch,
-        // Distance from the hitch to the middle of the trailer's axles.
-        L: tow.trailer.wheels.positions.reduce((a, q) => a + q[1], 0) / tow.trailer.wheels.positions.length,
-        length: tb.anchors.length,
-        hist: [],
-      };
+      const t = this.vehicleMeshes({ model: tow.trailer, paint: { ...def.paint, livery: 'clean' } });
+      t.hitch = tow.hitch;
+      // Distance from the hitch to the middle of the trailer's axles.
+      t.L = tow.trailer.wheels.positions.reduce((q, w) => q + w[1], 0) / tow.trailer.wheels.positions.length;
+      t.length = t.anchors.length;
+      t.hist = [];
+      m.trailer = t;
     }
     return m;
   }
 
+  /** Upload a vehicle's CPU meshes into `m`. */
+  fillVehicle(m, cpu) {
+    const gl = this.gl;
+    m.anchors = cpu.anchors;
+    m.ready = cpu.ready;
+    m.parts = [];
+    m.wheelUse = cpu.wheelUse;
+    if (!cpu.ready) return;
+    const up = (q, bounds) => {
+      if (!q || !q.vertices.byteLength) return null;
+      const mesh = uploadPacked(gl, q.vertices, q.indices, bounds);
+      m.parts.push(mesh);
+      return mesh;
+    };
+    m.body = up(cpu.body, cpu.bounds);
+    m.bodyFar = up(cpu.bodyFar, cpu.bounds) || m.body;
+    m.brake = up(cpu.brake, cpu.bounds);
+    m.extras = up(cpu.extras, cpu.bounds);
+    m.wheelKinds = cpu.wheelKinds.map((k) => {
+      const b = { center: [0, 0, 0], radius: k.radius };
+      const near = up(k.near, b);
+      return { near, far: k.far === k.near ? near : up(k.far, b) };
+    });
+  }
+
+  emptyVehicle(m) {
+    for (const p of m.parts || []) deleteMesh(this.gl, p);
+    m.parts = [];
+    m.ready = false;
+  }
+
   freeVehicleMeshes(m) {
     if (!m) return;
-    for (const k of ['body', 'brake', 'wheel']) deleteMesh(this.gl, m[k]);
+    m.freed = true;
+    this.emptyVehicle(m);
     if (m.trailer) this.freeVehicleMeshes(m.trailer);
+  }
+
+  /** Fetch the model files of vehicles about to appear (loading screens). */
+  preloadVehicles(defs) {
+    return Promise.all([this.wheelsReady, ...defs.filter((d) => d?.glb).map((d) => this.models.load(d.glb))]);
+  }
+
+  /** Everyday traffic: built the first time a session has any. */
+  trafficMesh(i) {
+    const k = i % this.trafficDefs.length;
+    return (this.trafficMeshes[k] ||= this.vehicleMeshes(this.trafficDefs[k]));
   }
 
   /**
@@ -316,6 +406,9 @@ export class Renderer3D {
     const td = this.carDraws[this.carDrawCount++];
     td.meshes = t;
     this.towMatrix(t, d.m, td.m);
+    td.body.set(td.m);
+    td.droop = 0;
+    td.far = d.far;
     td.spin = d.spin;
     td.steer = 0;
     td.brake = d.brake;
@@ -372,6 +465,17 @@ export class Renderer3D {
     this.carDef = def;
     this.nitroCol = def.paint ? nitroColour(def.paint) : [0.4, 0.8, 1];
     this.player = this.vehicleMeshes(def);
+    this.playerSprings.reset();
+  }
+
+  /** The body on its springs: lean, squat and bounce over the wheels. */
+  springBody(out, m, springs, anchors) {
+    out.set(m);
+    const y = springs.heave + (anchors.hover ? Math.sin(this.time * 2.1) * 0.035 : 0);
+    if (y) mat4.translate(out, out, 0, y, 0);
+    if (springs.roll) mat4.rotateZ(out, out, springs.roll);
+    if (springs.pitch) mat4.rotateX(out, out, springs.pitch);
+    return out;
   }
 
   resize() {
@@ -400,6 +504,7 @@ export class Renderer3D {
         this.particles.spawn('dust', f.pos[0] + Math.cos(a) * 1.2, f.pos[1] + 0.1, f.pos[2] + Math.sin(a) * 1.6, Math.cos(a) * 4, 1 + r() * 2, Math.sin(a) * 4, 0.3 + r() * 0.2, 0.7, 0.8, [0.75, 0.72, 0.62]);
       }
       if (!this.reduceEffects) this.shake = Math.max(this.shake, 0.18 * e.strength);
+      this.playerSprings.hit(0.4 + e.strength);
       return;
     }
     if (e.type === 'score') {
@@ -560,13 +665,11 @@ export class Renderer3D {
     const seg = T.findSegment(pz);
     const latM = (p.latVel - seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0))) * T.roadHalfWidthM;
     const slip = clamp(Math.atan2(latM, Math.max(4, Math.abs(speedM))), -0.45, 0.45) * Math.sign(p.speed || 1) + p.steer * 0.05;
-    const lean = clamp(p.steer * 0.05 * Math.min(1, Math.abs(sp)), -0.06, 0.06);
-    let pitch = p.braking ? -0.025 : p.nitro ? 0.02 : 0;
+    let pitch = 0;
     if (p.airborne) pitch = clamp(Math.atan2(p.vy, Math.max(5, Math.abs(speedM))) * 0.6, -0.3, 0.35);
     else if (p.rampPitch) pitch = p.rampPitch;
     const carM = this.model;
     mat4.fromBasis(carM, f.R, f.U, [-f.T[0], -f.T[1], -f.T[2]], f.pos);
-    if (p.offroad && Math.abs(sp) > 0.05) mat4.translate(carM, carM, 0, (this.rand() - 0.5) * 0.06, 0);
     mat4.rotateY(carM, carM, -slip);
     const pan = this.player.anchors;
     if (pan.bike) {
@@ -582,10 +685,7 @@ export class Renderer3D {
         mat4.rotateX(carM, carM, wheelie);
         mat4.translate(carM, carM, 0, 0, -rz);
       }
-    } else {
-      mat4.rotateZ(carM, carM, lean);
-      mat4.rotateX(carM, carM, pitch);
-    }
+    } else if (pitch) mat4.rotateX(carM, carM, pitch);
     // Air tricks: spin (yaw) and barrel roll about the middle of the body.
     const roll = p.roll + p.rampRoll;
     if (p.spin || roll) {
@@ -595,7 +695,9 @@ export class Renderer3D {
       mat4.rotateZ(carM, carM, -roll);
       mat4.translate(carM, carM, 0, -cy, 0);
     }
-    this.wheelSpin -= (speedM / (this.carDef.model.wheels.radius || 0.34)) * dt;
+    this.wheelSpin += speedM * dt; // metres rolled
+    const soft = clamp(pan.height * 0.75, 0.7, 2);
+    this.playerSprings.step(dt, speedM, pan.bike ? 0 : p.steer * Math.min(1, Math.abs(sp) * 1.4) + (p.sliding ? Math.sign(p.steer) * 0.4 : 0), p.offroad ? 1 : 0.06, p.airborne, this.rand, soft);
 
     // --- Camera --------------------------------------------------------
     const flatT = normalize([f.T[0], 0, f.T[2]]);
@@ -648,6 +750,7 @@ export class Renderer3D {
     mat4.perspective(this.proj, vfov, aspect, 0.3, 4500);
     mat4.lookAt(this.view, eye, tgt, [0, 1, 0]);
     mat4.multiply(this.viewProj, this.proj, this.view);
+    this.updatePlanes();
     const v = this.view;
     this.camRight[0] = v[0];
     this.camRight[1] = v[4];
@@ -669,7 +772,7 @@ export class Renderer3D {
       const tf = T.frame(cz, c.x, this.frame2);
       if (!this.near(tf.pos, fogFar)) continue;
       const d = this.carDraws[this.carDrawCount++];
-      d.meshes = this.trafficMeshes[c.paint % this.trafficMeshes.length];
+      d.meshes = this.trafficMesh(c.paint);
       mat4.fromBasis(d.m, tf.R, tf.U, [-tf.T[0], -tf.T[1], -tf.T[2]], tf.pos);
       // Bumped by Super Nitro: hop and spin a full turn, then carry on.
       const kt = session.time - (c.knockTime ?? -10);
@@ -678,7 +781,10 @@ export class Renderer3D {
         mat4.translate(d.m, d.m, 0, Math.sin(Math.PI * u) * 0.7, 0);
         mat4.rotateY(d.m, d.m, (c.knockDir || 1) * Math.PI * 2 * (1 - (1 - u) * (1 - u)));
       }
-      d.spin = (this.time * c.speed * mpu) / -0.32;
+      d.body.set(d.m);
+      d.spin = this.time * c.speed * mpu;
+      d.droop = 0;
+      d.far = this.farAway(tf.pos);
       d.steer = 0;
       d.brake = false;
       if (!this.shadowsOn) this.addShadow(tf, 1.3, 2.8);
@@ -692,7 +798,12 @@ export class Renderer3D {
       const rair = this.racerMatrix(r.p, alpha, meshes.anchors, d.m, rf);
       if (!this.near(rf.pos, fogFar)) return;
       this.carDrawCount++;
-      meshes.spin -= ((r.p.speed * mpu) / (r.car.model.wheels.radius || 0.34)) * dt;
+      const rs = r.p.speed * mpu;
+      meshes.spin += rs * dt;
+      meshes.springs.step(dt, rs, meshes.anchors.bike ? 0 : r.p.steer * Math.min(1, rs / 25), r.p.offroad ? 1 : 0.06, r.p.airborne, this.rand, clamp(meshes.anchors.height * 0.75, 0.7, 2));
+      this.springBody(d.body, d.m, meshes.springs, meshes.anchors);
+      d.droop = r.p.airborne ? 0.05 : 0;
+      d.far = this.farAway(rf.pos);
       d.meshes = meshes;
       d.spin = meshes.spin;
       d.steer = r.p.steer * meshes.anchors.maxSteer;
@@ -711,9 +822,13 @@ export class Renderer3D {
         }
       }
     });
+    const pa = this.player.anchors;
     const pd = this.carDraws[this.carDrawCount++];
     pd.meshes = this.player;
     pd.m.set(carM);
+    this.springBody(pd.body, carM, this.playerSprings, pa);
+    pd.droop = p.airborne ? 0.05 : 0;
+    pd.far = false;
     pd.spin = this.wheelSpin;
     pd.steer = p.steer * this.player.anchors.maxSteer;
     pd.brake = p.braking || p.speed < -10;
@@ -725,7 +840,6 @@ export class Renderer3D {
     sf.T = f.T;
     sf.U = f.U;
     sf.pos = gp;
-    const pa = this.player.anchors;
     this.addShadow(sf, pa.halfWidth * 1.25, pa.length * 0.58, (this.shadowsOn ? 0.3 : 0.55) * shadowFade);
 
     // --- Shadow pass -------------------------------------------------------
@@ -752,13 +866,13 @@ export class Renderer3D {
     const U = this.lit.uniforms;
 
     // Distant mountains use a long fog so they read as haze.
-    gl.uniform2f(U.uFog, 700, 3800);
+    gl.uniform4f(U.uFog, 700, 3800, 0, 0);
     gl.uniform1f(U.uShadowOn, 0);
     mat4.identity(this.tmp);
     this.drawLit(this.mountains, this.tmp);
     gl.uniform1f(U.uShadowOn, this.shadowsOn ? 1 : 0);
 
-    gl.uniform2f(U.uFog, this.pal.fogNear * this.quality.fogScale, fogFar);
+    this.setFog(this.pal.fogNear * this.quality.fogScale, fogFar);
     for (const m of this.terrainTiles) if (this.visible(m, fogFar)) this.drawLit(m, this.tmp);
     gl.uniform1f(U.uWater, 1);
     this.drawLit(this.water, this.tmp);
@@ -769,10 +883,7 @@ export class Renderer3D {
       mat4.rotateZ(this.tmp, a.matrix, this.time * a.speed);
       this.drawLit(this.sails, this.tmp);
     }
-    for (let i = 0; i < this.carDrawCount; i++) {
-      const d = this.carDraws[i];
-      this.drawCar(d.meshes, d.m, d.spin, d.steer, d.brake);
-    }
+    this.drawCars();
     this.drawPickups(session, fogFar);
     this.drawAnimals(session, fogFar);
 
@@ -808,12 +919,47 @@ export class Renderer3D {
     gl.depthMask(true);
   }
 
-  /** Bind the lit program and set its per-frame uniforms. */
+  /** Start the lit passes: remember this frame's lighting and bind `lit`. */
   beginLit(eye, sm, pal) {
+    this.litFrame = { eye, sm, pal, id: (this.litFrame?.id || 0) + 1 };
+    this.fogRange = this.fogRange || [100, 400];
     const gl = this.gl;
-    const U = this.lit.uniforms;
-    gl.useProgram(this.lit.program);
-    this.useAttribs(4);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.detailTex);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, sm ? sm.tex : this.detailTex);
+    gl.activeTexture(gl.TEXTURE0);
+    this.useLit(this.lit);
+  }
+
+  /** Distances (m) over which things fade into the haze. */
+  setFog(near, far) {
+    this.fogRange[0] = near;
+    this.fogRange[1] = far;
+    this.litFrame.fogId = (this.litFrame.fogId || 0) + 1;
+    this.applyFog(this.cur);
+  }
+
+  applyFog(prog) {
+    const pal = this.litFrame.pal;
+    this.gl.uniform4f(prog.uniforms.uFog, this.fogRange[0], this.fogRange[1], pal.mist ? pal.mist[0] : 0, pal.mist ? pal.mist[1] : 0);
+    prog.fogId = this.litFrame.fogId;
+  }
+
+  /** Switch between the lit shader variants; sets frame uniforms on first use. */
+  useLit(prog) {
+    const gl = this.gl;
+    const U = prog.uniforms;
+    const F = this.litFrame;
+    gl.useProgram(prog.program);
+    this.cur = prog;
+    this.useAttribs(prog.attribCount);
+    if (prog.frameId === F.id) {
+      if (prog.fogId !== F.fogId) this.applyFog(prog);
+      return;
+    }
+    prog.frameId = F.id;
+    const { eye, sm, pal } = F;
     gl.uniformMatrix4fv(U.uViewProj, false, this.viewProj);
     gl.uniformMatrix4fv(U.uLightVP, false, this.lightVP);
     gl.uniform3fv(U.uCamPos, eye);
@@ -826,19 +972,21 @@ export class Renderer3D {
     gl.uniform3fv(U.uSkyTop, pal.skyTop);
     gl.uniform3fv(U.uSkyHorizon, pal.skyHorizon);
     gl.uniform3fv(U.uGroundRefl, pal.groundRefl);
+    gl.uniform3fv(U.uGlowRefl, pal.glowRefl || BLACK);
     gl.uniform3f(U.uTint, 1, 1, 1);
     gl.uniform1f(U.uTime, this.time);
     gl.uniform1f(U.uWater, 0);
+    if (U.uWet) gl.uniform1f(U.uWet, pal.wet || 0);
     gl.uniform1f(U.uShadowOn, this.shadowsOn ? 1 : 0);
     gl.uniform1f(U.uShadowTexel, sm ? 1 / sm.size : 0);
     gl.uniform1f(U.uShadowSoft, this.quality.shadowSoft || 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.detailTex);
     gl.uniform1i(U.uDetail, 1);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, sm ? sm.tex : this.detailTex);
     gl.uniform1i(U.uShadowMap, 2);
-    gl.activeTexture(gl.TEXTURE0);
+    if (U.uWind) {
+      const w = pal.wind || CALM;
+      gl.uniform4f(U.uWind, w[0], w[1], w[2], this.time);
+    }
+    this.applyFog(prog);
   }
 
   /**
@@ -882,6 +1030,7 @@ export class Renderer3D {
     this.proj[9] = -(view.shiftY || 0);
     mat4.lookAt(this.view, eye, tgt, [0, 1, 0]);
     mat4.multiply(this.viewProj, this.proj, this.view);
+    this.updatePlanes();
     const v = this.view;
     this.camRight[0] = v[0];
     this.camRight[1] = v[4];
@@ -893,6 +1042,10 @@ export class Renderer3D {
     const pd = this.carDraws[0];
     pd.meshes = this.player;
     pd.m.set(carM);
+    this.playerSprings.reset();
+    this.springBody(pd.body, carM, this.playerSprings, a);
+    pd.droop = 0;
+    pd.far = false;
     pd.spin = 0;
     pd.steer = Math.min(0.25, this.player.anchors.maxSteer);
     pd.brake = false;
@@ -901,6 +1054,9 @@ export class Renderer3D {
       const td = this.carDraws[this.carDrawCount++];
       td.meshes = tr;
       this.towMatrix(tr, carM, td.m, true);
+      td.body.set(td.m);
+      td.droop = 0;
+      td.far = false;
       td.spin = 0;
       td.steer = 0;
       td.brake = false;
@@ -909,7 +1065,7 @@ export class Renderer3D {
     this.shadowsOn = false;
     const sm = this.quality.shadow && !this.reduceShadows ? this.getShadowMap(this.quality.shadow) : null;
     if (sm) {
-      this.renderShadowMap(sm, [0, 0, 0], [0, 0, 0], false, Math.max(6, size * 0.9));
+      this.renderShadowMap(sm, [0, 0, 0], [0, 0, 0], false, Math.max(6, size * 0.9), pal.sunDir);
       this.shadowsOn = true;
     }
 
@@ -923,15 +1079,13 @@ export class Renderer3D {
     gl.disable(gl.BLEND);
     this.drawSky(pal);
     this.beginLit(eye, sm, pal);
-    const U = this.lit.uniforms;
-    gl.uniform2f(U.uFog, d * 1.6, d * 4.5);
+    this.setFog(d * 1.6, d * 4.5);
     mat4.identity(this.tmp);
     mat4.scale(this.tmp, this.tmp, (size * 0.62) / 3.6);
     this.drawLit(this.studio.floor, this.tmp);
     mat4.rotateY(this.tmp, this.tmp, yaw);
     this.drawLit(this.studio.table, this.tmp);
-    this.drawCar(pd.meshes, pd.m, 0, pd.steer, false);
-    if (tr) this.drawCar(tr, this.carDraws[1].m, 0, 0, false);
+    this.drawCars();
 
     // Soft contact shadow (the only shadow on Low quality).
     this.shadows.length = 0;
@@ -1089,10 +1243,10 @@ export class Renderer3D {
   }
 
   /** Render depth from the sun into the shadow map around the car. */
-  renderShadowMap(sm, carPos, camDir, world = true, range = this.quality.shadowRange) {
+  renderShadowMap(sm, carPos, camDir, world = true, range = this.quality.shadowRange, sunDir = this.pal.sunDir) {
     const gl = this.gl;
     const S = range;
-    const L = this.pal.sunDir;
+    const L = sunDir;
     // Fixed light orientation; the box follows the car, snapped to whole
     // texels so shadow edges don't shimmer as it moves.
     mat4.lookAt(this.lightView, [L[0] * 100, L[1] * 100, L[2] * 100], [0, 0, 0], [0, 1, 0]);
@@ -1130,7 +1284,7 @@ export class Renderer3D {
       if (!mesh.count) return;
       gl.uniformMatrix4fv(DU.uModel, false, this.relModel(m));
       bindPositions(gl, mesh);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      drawMesh(gl, mesh);
     };
     if (world) {
       for (const m of this.chunks) if (casts(m)) draw(m, this.tmp);
@@ -1142,22 +1296,33 @@ export class Renderer3D {
     }
     for (let i = 0; i < this.carDrawCount; i++) {
       const d = this.carDraws[i];
-      draw(d.meshes.body, d.m);
-      const ws = d.meshes.anchors.wheelScale;
-      d.meshes.anchors.wheels.forEach((a, k) => {
-        mat4.translate(this.wheelM, d.m, a[0], a[1], a[2]);
-        if (ws) mat4.scale(this.wheelM, this.wheelM, ws[k][0], ws[k][1], ws[k][2]);
-        draw(d.meshes.wheel, this.wheelM);
+      const M = d.meshes;
+      if (!M.ready) continue;
+      draw(M.bodyFar, d.body);
+      if (M.extras) draw(M.extras, d.body);
+      M.anchors.wheels.forEach((a, k) => {
+        mat4.translate(this.wheelM, d.m, a[0], a[1] - d.droop, a[2]);
+        draw(M.wheelKinds[M.wheelUse[k]].far, this.wheelM);
       });
     }
+    if (world) this.drawPropShadows?.(c, reach);
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 
   /** Enable exactly attributes 0..n-1 (others must not dangle). */
   useAttribs(n) {
+    this.useAttribMask((1 << n) - 1);
+  }
+
+  useAttribMask(mask) {
     const gl = this.gl;
-    while (this.enabledAttribs < n) gl.enableVertexAttribArray(this.enabledAttribs++);
-    while (this.enabledAttribs > n) gl.disableVertexAttribArray(--this.enabledAttribs);
+    const diff = this.enabledAttribs ^ mask;
+    for (let i = 0; diff >> i; i++) {
+      if (!((diff >> i) & 1)) continue;
+      if ((mask >> i) & 1) gl.enableVertexAttribArray(i);
+      else gl.disableVertexAttribArray(i);
+    }
+    this.enabledAttribs = mask;
   }
 
   /** Light pools: neon underglow (any time) plus night headlights and lamps. */
@@ -1235,15 +1400,50 @@ export class Renderer3D {
     f.pos[1] += (Math.min(g, f.pos[1]) - f.pos[1]) * t;
   }
 
+  /** View frustum side planes (for culling), relative to the drawing origin. */
+  updatePlanes() {
+    const m = this.viewProj;
+    const P = this.planes;
+    for (let i = 0; i < 4; i++) {
+      const row = i >> 1;
+      const sign = i & 1 ? -1 : 1;
+      const a = m[3] + sign * m[row];
+      const b = m[7] + sign * m[row + 4];
+      const c = m[11] + sign * m[row + 8];
+      const d = m[15] + sign * m[row + 12];
+      const l = Math.hypot(a, b, c) || 1;
+      P[i * 4] = a / l;
+      P[i * 4 + 1] = b / l;
+      P[i * 4 + 2] = c / l;
+      P[i * 4 + 3] = d / l;
+    }
+  }
+
+  /** Is a sphere (world position) inside the view and closer than `far`? */
+  inView(x, y, z, r, far) {
+    const e = this.eye;
+    const dx = x - e[0];
+    const dy = y - e[1];
+    const dz = z - e[2];
+    const lim = far + r;
+    if (dx * dx + dy * dy + dz * dz > lim * lim) return false;
+    const o = this.origin;
+    const P = this.planes;
+    x -= o[0];
+    y -= o[1];
+    z -= o[2];
+    for (let i = 0; i < 16; i += 4) if (P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3] < -r) return false;
+    return dx * this.camFwd[0] + dy * this.camFwd[1] + dz * this.camFwd[2] > -r;
+  }
+
   visible(mesh, fogFar) {
     const c = mesh.center;
-    const dx = c[0] - this.eye[0];
-    const dy = c[1] - this.eye[1];
-    const dz = c[2] - this.eye[2];
-    const d = Math.hypot(dx, dy, dz);
-    if (d - mesh.radius > fogFar) return false;
-    // Behind the camera?
-    return dx * this.camFwd[0] + dy * this.camFwd[1] + dz * this.camFwd[2] > -mesh.radius;
+    return this.inView(c[0], c[1], c[2], mesh.radius, fogFar);
+  }
+
+  /** Far enough to draw the simpler model. */
+  farAway(pos) {
+    return !this.near(pos, this.quality.carLod);
   }
 
   near(pos, fogFar) {
@@ -1266,25 +1466,44 @@ export class Renderer3D {
   drawLit(mesh, model) {
     if (!mesh.count) return;
     const gl = this.gl;
-    gl.uniformMatrix4fv(this.lit.uniforms.uModel, false, this.relModel(model));
+    gl.uniformMatrix4fv(this.cur.uniforms.uModel, false, this.relModel(model));
     bindLitMesh(gl, mesh);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    drawMesh(gl, mesh);
   }
 
-  drawCar(meshes, carM, spin, steerAngle, braking) {
-    this.drawLit(meshes.body, carM);
-    if (braking && meshes.brake) this.drawLit(meshes.brake, carM);
+  /** All queued vehicles, with the car-paint shader. */
+  drawCars() {
+    if (!this.carDrawCount) return;
+    this.useLit(this.carProg);
+    for (let i = 0; i < this.carDrawCount; i++) this.drawCar(this.carDraws[i]);
+    this.useLit(this.lit);
+  }
+
+  drawCar(d) {
+    const M = d.meshes;
+    if (!M.ready) return;
+    const gl = this.gl;
+    const U = this.cur.uniforms;
+    const A = M.anchors;
+    const L = A.livery;
+    if (L && L[0]) {
+      gl.uniform4fv(U.uLivery, L);
+      gl.uniform3fv(U.uAccent, A.accent);
+      gl.uniform3fv(U.uStripe, A.stripe);
+    } else gl.uniform4f(U.uLivery, 0, 1, 1, 1);
+    this.drawLit(d.far ? M.bodyFar : M.body, d.body);
+    if (M.extras) this.drawLit(M.extras, d.body);
+    if (d.brake && M.brake) this.drawLit(M.brake, d.body);
+    gl.uniform4f(U.uLivery, 0, 1, 1, 1);
     const w = this.wheelM;
-    const ws = meshes.anchors.wheelScale;
-    meshes.anchors.wheels.forEach((a, i) => {
-      mat4.translate(w, carM, a[0], a[1], a[2]);
-      if (steerAngle && meshes.anchors.steer[i]) mat4.rotateY(w, w, -steerAngle);
-      const k = ws ? ws[i] : null;
-      // Bigger wheels turn slower for the same ground speed.
-      mat4.rotateX(w, w, k ? spin / k[1] : spin);
-      if (k && (k[0] !== 1 || k[1] !== 1)) mat4.scale(w, w, k[0], k[1], k[2]);
-      this.drawLit(meshes.wheel, w);
-    });
+    for (let i = 0; i < A.wheels.length; i++) {
+      const a = A.wheels[i];
+      mat4.translate(w, d.m, a[0], a[1] - d.droop, a[2]);
+      if (d.steer && A.steer[i]) mat4.rotateY(w, w, -d.steer * A.steer[i]);
+      mat4.rotateX(w, w, -(d.spin / A.wheelR[i]) % (Math.PI * 2));
+      const k = M.wheelKinds[M.wheelUse[i]];
+      this.drawLit(d.far ? k.far : k.near, w);
+    }
   }
 
   addShadow(f, halfW, halfL, alpha = 0.55) {

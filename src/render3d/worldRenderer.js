@@ -334,7 +334,7 @@ export function installWorldRendering(Renderer3D) {
         mat4.translate(carM, carM, 0, 0, -rz);
       }
     } else {
-      mat4.rotateZ(carM, carM, clamp(p.steer * 0.05 * Math.min(1, Math.abs(sp)), -0.06, 0.06));
+      // Body lean comes from the springs (see Suspension).
     }
     if (p.airborne) mat4.rotateX(carM, carM, clamp(Math.atan2(p.vy, Math.max(5, Math.abs(speedM))) * 0.6, -0.3, 0.35));
     if (p.spin) {
@@ -343,7 +343,8 @@ export function installWorldRendering(Renderer3D) {
       mat4.rotateY(carM, carM, -p.spin);
       mat4.translate(carM, carM, 0, -cy, 0);
     }
-    this.wheelSpin -= (speedM / (this.carDef.model.wheels.radius || 0.34)) * dt;
+    this.wheelSpin += speedM * dt; // metres rolled
+    this.playerSprings.step(dt, speedM, pan.bike ? 0 : p.steer * Math.min(1, Math.abs(sp) * 1.4), p.offroad ? 0.8 : 0.06, p.airborne, this.rand, clamp(pan.height * 0.75, 0.7, 2));
     this.streamWorld(pos.x, pos.z);
     this.syncKnockedScenery(session);
 
@@ -418,6 +419,7 @@ export function installWorldRendering(Renderer3D) {
     }
     mat4.lookAt(this.view, eyeRel, tgtRel, [0, 1, 0]);
     mat4.multiply(this.viewProj, this.proj, this.view);
+    this.updatePlanes();
     const v = this.view;
     this.camRight[0] = v[0];
     this.camRight[1] = v[4];
@@ -436,6 +438,9 @@ export function installWorldRendering(Renderer3D) {
     const pd = this.carDraws[this.carDrawCount++];
     pd.meshes = this.player;
     pd.m.set(carM);
+    this.springBody(pd.body, carM, this.playerSprings, pan);
+    pd.droop = p.airborne ? 0.05 : 0;
+    pd.far = false;
     pd.spin = this.wheelSpin;
     pd.steer = p.steer * pan.maxSteer;
     pd.brake = p.braking || p.speed < -10;
@@ -468,7 +473,7 @@ export function installWorldRendering(Renderer3D) {
     this.drawSky(this.pal);
     this.beginLit(eyeRel, sm, this.pal);
     const U = this.lit.uniforms;
-    gl.uniform2f(U.uFog, this.pal.fogNear * this.quality.fogScale, fogFar);
+    this.setFog(this.pal.fogNear * this.quality.fogScale, fogFar);
     mat4.identity(this.tmp);
     for (const c of this.worldChunks.values()) {
       if (this.visible(c.mesh, fogFar)) this.drawLit(c.mesh, this.tmp);
@@ -478,10 +483,7 @@ export function installWorldRendering(Renderer3D) {
     mat4.translate(this.tmp, this.tmp, Math.round(eye[0] / 100) * 100, 0, Math.round(eye[2] / 100) * 100);
     this.drawLit(this.worldWater, this.tmp);
     gl.uniform1f(U.uWater, 0);
-    for (let i = 0; i < this.carDrawCount; i++) {
-      const d = this.carDraws[i];
-      this.drawCar(d.meshes, d.m, d.spin, d.steer, d.brake);
-    }
+    this.drawCars();
     this.drawWorldProps(session, Math.min(fogFar, 160));
     this.drawWorldAnimals(session, Math.min(fogFar, 220));
     this.drawWorldFlags(session, fogFar);

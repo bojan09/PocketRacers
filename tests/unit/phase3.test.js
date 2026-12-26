@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { ACHIEVEMENTS, ACHIEVEMENT_STATS } from '../../src/data/achievements.js';
 import { Achievements, sanitizeAchievements } from '../../src/core/achievements.js';
 import { AutoQuality } from '../../src/core/autoQuality.js';
+import { FLEET } from '../../src/data/fleet.js';
 import { buildServiceWorker } from '../../tools/precache.mjs';
 
 function memStore() {
@@ -91,4 +92,12 @@ test('offline: sw.js lists every shipped file and is up to date', async () => {
   assert.equal(sw.current, sw.source, 'sw.js is stale: run `npm run sw`');
   for (const f of sw.files) if (f !== './') assert.ok(existsSync(new URL(`../../${f}`, import.meta.url)), f);
   for (const f of ['src/main.js', 'styles/main.css', 'manifest.webmanifest', 'icons/icon-192.png']) assert.ok(sw.files.includes(f), f);
+  // Models and pictures are content: downloaded on demand, never half-listed.
+  for (const f of Object.keys(sw.packs)) {
+    assert.ok(existsSync(new URL(`../../${f}`, import.meta.url)), f);
+    assert.ok(!sw.files.includes(f), `${f} listed twice`);
+  }
+  for (const v of FLEET) assert.ok(sw.packs[v.glb] || sw.files.includes(v.glb), v.glb);
+  assert.ok(sw.files.includes('assets/models/wheels.glb'));
+  assert.ok(![...sw.files, ...Object.keys(sw.packs)].some((f) => f.includes('blender')), 'sources stay out of the game');
 });

@@ -15,7 +15,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import bpy  # noqa: E402
+import bpy  # noqa: E402  (first: it makes bmesh and mathutils importable)
+import bmesh  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import glb  # noqa: E402
@@ -50,6 +51,63 @@ def model_car(fn, lod):
 def bounds(ob):
     co = [ob.matrix_world @ Vector(v) for v in ob.bound_box]
     return [min(c[i] for c in co) for i in range(3)], [max(c[i] for c in co) for i in range(3)]
+
+
+def clear_tyres(ob, car, gap=0.016):
+    """Push bodywork out of the space the tyres need, steering included."""
+    lock = car.info.get('maxSteer', 0.3)
+    zones = []
+    for q in car.w:
+        c = Vector((q['x'], -q['z'], q.get('y') or q['r']))
+        turns = [k * lock for k in (0, -0.5, 0.5, -1, 1)] if q['steer'] else [0]
+        zones.append((c, q['r'] + gap * 0.25, q['w'] / 2 + gap * 0.25, turns))
+
+    def push(co):
+        """Where a point has to go, or None if it is clear of every tyre."""
+        moved = None
+        for c, r, hw, turns in zones:
+            for a in turns:
+                m = Matrix.Rotation(a, 3, 'Z')
+                d = m @ ((moved or co) - c)
+                rad = math.hypot(d.y, d.z)
+                if abs(d.x) >= hw or rad >= r:
+                    continue
+                side, out = hw - abs(d.x), r - rad
+                if side <= out or rad < 0.02:
+                    d.x = math.copysign(hw + gap * 0.5, d.x if abs(d.x) > 1e-4 else c.x)
+                else:
+                    k = (r + gap * 0.5) / rad
+                    d.y *= k
+                    d.z *= k
+                moved = c + m.transposed() @ d
+        return moved
+
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    n = 0
+    for _ in range(3):
+        cut = set()
+        for f in bm.faces:
+            if f.calc_area() < 2e-4:
+                continue
+            cen = f.calc_center_median()
+            pts = [cen] + [(cen + v.co) / 2 for v in f.verts] + [(e.verts[0].co + e.verts[1].co) / 2 for e in f.edges]
+            if any(push(p) for p in pts) and any(not push(v.co) for v in f.verts):
+                cut.update(e for e in f.edges if e.calc_length() > 0.05)
+        if cut and _ < 2:
+            bmesh.ops.subdivide_edges(bm, edges=list(cut), cuts=1, use_grid_fill=True)
+        for v in bm.verts:
+            to = push(v.co)
+            if to:
+                v.co = to
+                n += 1
+        if not cut:
+            break
+    if n:
+        bm.to_mesh(ob.data)
+        ob.data.update()
+    bm.free()
+    return n
 
 
 def add_wheels(car, coll=None):
@@ -125,11 +183,13 @@ def build_vehicle(vid, cls, fn, opts):
     kit.reset()
     car = model_car(fn, 0)
     ob = car.object(vid)
+    clear_tyres(ob, car)
     info = {}
     if opts.get('glb'):
         a0 = glb.mesh_arrays(ob)
         far = model_car(fn, 1)
         ob1 = far.object(vid + '_far', 50)
+        clear_tyres(ob1, far)
         a1 = glb.mesh_arrays(ob1)
         bpy.data.objects.remove(ob1)
         os.makedirs(os.path.join(OUT, 'vehicles'), exist_ok=True)

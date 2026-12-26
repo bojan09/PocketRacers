@@ -68,6 +68,26 @@ export const ENGINE_PROFILES = {
   bus: { cyl: 6, idle: 650, redline: 2600, shiftUp: 2300, shiftDown: 1300, tops: [0.14, 0.26, 0.42, 0.62, 0.8, 1], lope: 0.5, filter: [170, 0.35, 500], drive: 3, gain: 1.2, whistle: true, airBrake: true, reverseBeep: true },
   tractor: { cyl: 3, idle: 700, redline: 2400, shiftUp: 2150, shiftDown: 1300, tops: [0.25, 0.5, 0.75, 1], lope: 0.5, filter: [140, 0.35, 450], drive: 3.5, gain: 1.25, reverseBeep: true },
   diesel: { cyl: 6, idle: 600, redline: 2500, shiftUp: 2250, shiftDown: 1300, tops: [0.08, 0.14, 0.21, 0.29, 0.38, 0.48, 0.59, 0.72, 0.86, 1], lope: 0.5, filter: [150, 0.35, 500], drive: 3.5, gain: 1.25, whistle: true, airBrake: true, reverseBeep: true },
+  // Fleet engines.
+  i3: { cyl: 3, idle: 1000, redline: 7000, shiftUp: 6400, shiftDown: 3400, lope: 0.5, filter: [300, 0.34, 900], drive: 2.3, gain: 0.9 },
+  i5: { cyl: 5, idle: 950, redline: 7800, shiftUp: 7100, shiftDown: 3800, lope: 0.4, filter: [300, 0.32, 1100], drive: 2.8, gain: 1, crackle: true },
+  i6: { cyl: 6, idle: 850, redline: 7400, shiftUp: 6800, shiftDown: 3600, lope: 0.5, filter: [280, 0.32, 1000], drive: 2.4, gain: 1, crackle: true },
+  flat4: { cyl: 4, idle: 850, redline: 7000, shiftUp: 6400, shiftDown: 3400, lope: 0.25, filter: [240, 0.28, 900], drive: 2.7, gain: 1, crackle: true },
+  v12: { cyl: 12, idle: 1050, redline: 9000, shiftUp: 8500, shiftDown: 5000, tops: [0.18, 0.31, 0.44, 0.58, 0.71, 0.85, 1], lope: 0.5, filter: [420, 0.4, 1400], drive: 2.2, gain: 0.95, crackle: true },
+  v12old: { cyl: 12, idle: 800, redline: 7000, shiftUp: 6500, shiftDown: 3400, tops: [0.24, 0.44, 0.64, 0.84, 1], lope: 0.5, filter: [300, 0.3, 1000], drive: 2.4, gain: 1, crackle: true },
+  v16: { cyl: 16, idle: 700, redline: 6800, shiftUp: 6300, shiftDown: 3600, tops: [0.17, 0.3, 0.43, 0.57, 0.71, 0.85, 1], lope: 0.25, filter: [260, 0.3, 1000], drive: 2.8, gain: 1.1, whistle: true },
+  rotary: { cyl: 6, idle: 1100, redline: 9200, shiftUp: 8700, shiftDown: 5000, lope: 0.33, filter: [380, 0.4, 1300], drive: 3, gain: 0.95, crackle: true },
+  twostroke: { cyl: 4, idle: 1300, redline: 8500, shiftUp: 7900, shiftDown: 4800, tops: [0.3, 0.55, 0.8, 1], lope: 0.5, filter: [380, 0.4, 900], drive: 2.6, gain: 0.8 },
+  diesel4: { cyl: 4, idle: 700, redline: 3800, shiftUp: 3400, shiftDown: 1800, tops: [0.2, 0.38, 0.58, 0.79, 1], lope: 0.5, filter: [170, 0.35, 500], drive: 3.2, gain: 1.15, whistle: true, reverseBeep: true },
+  // One gear: the pitch simply climbs with speed.
+  electric: { cyl: 6, idle: 300, redline: 9000, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [900, 0.3, 700], drive: 1.2, gain: 0.5 },
+  hover: { cyl: 5, idle: 1500, redline: 5200, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [500, 0.3, 700], drive: 1.4, gain: 0.6 },
+  turbine: { cyl: 8, idle: 2600, redline: 9500, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [700, 0.4, 900], drive: 1.4, gain: 0.7 },
+  jet: { cyl: 8, idle: 2200, redline: 9000, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [500, 0.4, 1600], drive: 2.4, gain: 0.9 },
+  rocket: { cyl: 8, idle: 1200, redline: 6000, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [300, 0.3, 1800], drive: 3.4, gain: 1.1 },
+  prop: { cyl: 7, idle: 600, redline: 3000, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.3, filter: [240, 0.4, 700], drive: 3, gain: 1.1 },
+  steam: { cyl: 4, idle: 240, redline: 1500, shiftUp: 9900, shiftDown: 0, tops: [1], lope: 0.5, filter: [400, 0.6, 700], drive: 1.8, gain: 1, airBrake: true },
+  arcade: { cyl: 4, idle: 1400, redline: 8000, shiftUp: 7300, shiftDown: 4200, tops: [0.3, 0.55, 0.8, 1], lope: 1.5, filter: [900, 0.4, 900], drive: 1.6, gain: 0.7 },
 };
 
 /**

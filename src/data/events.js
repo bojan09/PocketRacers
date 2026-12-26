@@ -4,6 +4,7 @@
 // or the event's loaner, so no event is ever blocked by the garage.
 
 import { VEHICLES, VEHICLE_BY_ID, PAINT_SWATCHES, NEON_COLOURS, UPGRADES, UPGRADE_MAX, makeVehicle } from './vehicles.js';
+import { familyHandling, kinOf } from './vehicleFamilies.js';
 import { mulberry32 } from '../core/util.js';
 
 export const EVENTS = [
@@ -37,7 +38,7 @@ const NAMES = ['Rocket Rosa', 'Turbo Tom', 'Zoom Zara', 'Dash Dani', 'Blaze Bill
 const LIVERY_POOL = ['clean', 'racing', 'tri', 'side', 'twotone', 'lower', 'split'];
 
 export function allowed(event, vehicleId) {
-  return !event.families || event.families.includes(VEHICLE_BY_ID[vehicleId]?.family);
+  return !event.families || event.families.includes(kinOf(VEHICLE_BY_ID[vehicleId]?.family));
 }
 
 /** Which vehicle the player drives in this event. */
@@ -54,7 +55,7 @@ export function vehicleFor(event, garage) {
  */
 export function pickOpponents(event, playerCar, count = 5, seed = 1) {
   const rand = mulberry32(seed * 104729 + event.id.length * 31);
-  const pool = VEHICLES.filter((v) => allowed(event, v.id)).map((v) => ({ v, top: makeVehicle(v.id).handling.maxSpeed }));
+  const pool = VEHICLES.filter((v) => allowed(event, v.id)).map((v) => ({ v, top: familyHandling(v.family, v.tweak).maxSpeed }));
   pool.sort((a, b) => Math.abs(a.top - playerCar.handling.maxSpeed) - Math.abs(b.top - playerCar.handling.maxSpeed));
   const near = pool.slice(0, Math.max(3, Math.ceil(pool.length * 0.6)));
   const names = NAMES.slice().sort(() => rand() - 0.5);

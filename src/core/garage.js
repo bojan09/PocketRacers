@@ -2,7 +2,7 @@
 // vehicle's customisation. Versioned and validated on load so a corrupted or
 // older save never breaks the game.
 
-import { VEHICLE_BY_ID, VEHICLES, DEFAULT_VEHICLE, LIVERIES, RIM_STYLES, RIDE_HEIGHTS, KIT_OPTIONS, NEON_COLOURS, TINTS, UPGRADES, UPGRADE_MAX, upgradeCost } from '../data/vehicles.js';
+import { VEHICLE_BY_ID, VEHICLES, DEFAULT_VEHICLE, LIVERIES, rimChoices, RIDE_HEIGHTS, KIT_OPTIONS, NEON_COLOURS, TINTS, UPGRADES, UPGRADE_MAX, upgradeCost } from '../data/vehicles.js';
 import { kitSlots, TOPPERS } from '../data/kits.js';
 
 const KEY = 'pocketracers.garage';
@@ -24,7 +24,7 @@ export function sanitizeGarage(raw) {
       const clean = {};
       for (const k of ['body', 'accent', 'stripe', 'rim']) if (typeof c[k] === 'string' && HEX.test(c[k])) clean[k] = c[k];
       if (LIVERIES.includes(c.livery)) clean.livery = c.livery;
-      if (RIM_STYLES.includes(c.rimStyle)) clean.rimStyle = c.rimStyle;
+      if (rimChoices(VEHICLE_BY_ID[id]).includes(c.rimStyle)) clean.rimStyle = c.rimStyle;
       if (c.ride in RIDE_HEIGHTS) clean.ride = c.ride;
       for (const slot of kitSlots(VEHICLE_BY_ID[id])) if (KIT_OPTIONS[slot].includes(c[slot])) clean[slot] = c[slot];
       if (NEON_COLOURS.includes(c.neon)) clean.neon = c.neon;

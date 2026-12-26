@@ -702,7 +702,7 @@ function liftY(mb, dy) {
  * `paint` is a paint key (body, accent, stripe, trim, dark, chrome, light, amber, rim, glass)
  * or an [r, g, b] colour. `mirror` repeats the part at -x.
  */
-function addPart(mb, part, P) {
+export function addPart(mb, part, P) {
   const colour = Array.isArray(part.paint) ? part.paint : P[part.paint || 'body'];
   const mat = MAT[part.mat || (part.paint === 'chrome' ? 'chrome' : part.paint === 'light' || part.paint === 'amber' ? 'light' : ['trim', 'dark'].includes(part.paint) ? 'plastic' : 'paint')];
   mb.material(...mat);

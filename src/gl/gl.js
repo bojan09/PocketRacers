@@ -38,34 +38,126 @@ export function createProgram(gl, vsSrc, fsSrc, attribNames) {
   return { program: p, uniforms, attribCount: attribNames.length };
 }
 
+// GPU vertex layout (24 bytes): position (3 floats), normal (3 signed bytes)
+// + ambient occlusion, colour + emissive (4 bytes), material (4 bytes:
+// specular, surface detail, metal, paint flag / wind sway).
+export const GPU_STRIDE = 24;
+
+/**
+ * Pack float vertex data into the compact GPU layout: half the memory and
+ * bandwidth of the CPU-side layout, with no visible difference.
+ */
+export function packVertices(src, count) {
+  const out = new ArrayBuffer(count * GPU_STRIDE);
+  const f = new Float32Array(out);
+  const i8 = new Int8Array(out);
+  const u8 = new Uint8Array(out);
+  const b = (v) => (v <= 0 ? 0 : v >= 1 ? 255 : (v * 255 + 0.5) | 0);
+  for (let i = 0, k = 0; i < count; i++, k += FLOATS_PER_VERTEX) {
+    const w = i * 6;
+    const o = i * GPU_STRIDE;
+    f[w] = src[k];
+    f[w + 1] = src[k + 1];
+    f[w + 2] = src[k + 2];
+    i8[o + 12] = Math.round(src[k + 3] * 127);
+    i8[o + 13] = Math.round(src[k + 4] * 127);
+    i8[o + 14] = Math.round(src[k + 5] * 127);
+    i8[o + 15] = 127;
+    u8[o + 16] = b(src[k + 6]);
+    u8[o + 17] = b(src[k + 7]);
+    u8[o + 18] = b(src[k + 8]);
+    u8[o + 19] = b(src[k + 9]);
+    u8[o + 20] = b(src[k + 10]);
+    u8[o + 21] = b(src[k + 11]);
+  }
+  return out;
+}
+
 /** Upload a MeshBuilder to a static GPU buffer. */
 export function uploadMesh(gl, builder) {
+  const b = builder.vertexCount ? builder.bounds() : { center: [0, 0, 0], radius: 0 };
+  return uploadPacked(gl, packVertices(builder.array(), builder.vertexCount), null, b);
+}
+
+/**
+ * Upload packed vertices, optionally indexed (Uint16Array).
+ * @returns {{buffer, index, count, center, radius, bytes}}
+ */
+export function uploadPacked(gl, vertices, indices, bounds) {
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, builder.array(), gl.STATIC_DRAW);
-  const b = builder.vertexCount ? builder.bounds() : { center: [0, 0, 0], radius: 0 };
-  return { buffer, count: builder.vertexCount, center: b.center, radius: b.radius };
+  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  let index = null;
+  if (indices) {
+    index = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  }
+  return {
+    buffer,
+    index,
+    count: indices ? indices.length : vertices.byteLength / GPU_STRIDE,
+    center: bounds.center,
+    radius: bounds.radius,
+    bytes: vertices.byteLength + (indices ? indices.byteLength : 0),
+  };
 }
 
 export function deleteMesh(gl, mesh) {
   if (mesh?.buffer) gl.deleteBuffer(mesh.buffer);
+  if (mesh?.index) gl.deleteBuffer(mesh.index);
 }
-
-const STRIDE = FLOATS_PER_VERTEX * 4;
 
 /** Bind the standard lit-mesh vertex layout (attributes 0..3). */
 export function bindLitMesh(gl, mesh) {
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
-  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE, 12);
-  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, STRIDE, 24);
-  gl.vertexAttribPointer(3, 2, gl.FLOAT, false, STRIDE, 40);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, GPU_STRIDE, 0);
+  gl.vertexAttribPointer(1, 4, gl.BYTE, true, GPU_STRIDE, 12);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, GPU_STRIDE, 16);
+  gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, GPU_STRIDE, 20);
 }
 
 /** Bind only positions of a lit mesh (shadow pass). */
 export function bindPositions(gl, mesh) {
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, GPU_STRIDE, 0);
+}
+
+/** Issue the draw call for a bound mesh. */
+export function drawMesh(gl, mesh) {
+  if (mesh.index) {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.index);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  } else gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+
+/**
+ * Instanced drawing: built into WebGL 2, an extension on WebGL 1. Returns
+ * null when neither is available (callers fall back to one draw each).
+ */
+export function instancing(gl) {
+  if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+    return {
+      divisor: (i, n) => gl.vertexAttribDivisor(i, n),
+      draw(mesh, n) {
+        if (mesh.index) {
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.index);
+          gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, n);
+        } else gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, n);
+      },
+    };
+  }
+  const ext = gl.getExtension('ANGLE_instanced_arrays');
+  if (!ext) return null;
+  return {
+    divisor: (i, n) => ext.vertexAttribDivisorANGLE(i, n),
+    draw(mesh, n) {
+      if (mesh.index) {
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.index);
+        ext.drawElementsInstancedANGLE(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, n);
+      } else ext.drawArraysInstancedANGLE(gl.TRIANGLES, 0, mesh.count, n);
+    },
+  };
 }
 
 const HIGHP = `
@@ -76,27 +168,57 @@ precision mediump float;
 #endif
 `;
 
+// The lit shader comes in variants selected with #defines:
+//   INSTANCED  per-instance position/yaw/scale (world props)
+//   CAR        car paint: metallic base, clear coat and livery patterns
+//   LOW        weak devices: one detail lookup, no shadow filtering
 export const LIT_VS = `
 attribute vec3 aPos;
-attribute vec3 aNormal;
+attribute vec4 aNormal;
 attribute vec4 aColor;
-attribute vec2 aMat;
+attribute vec4 aMat;
+#ifdef INSTANCED
+attribute vec4 aInst; // position, scale
+attribute vec4 aInst2; // cos yaw, sin yaw, tint, phase
+uniform vec4 uWind; // direction x/z, strength, time
+#else
 uniform mat4 uModel;
+#endif
 uniform mat4 uViewProj;
 uniform mat4 uLightVP;
 uniform vec3 uCamPos;
 uniform vec3 uSunDirV;
 varying vec3 vNormal;
 varying vec4 vColor;
-varying vec2 vMat;
+varying vec4 vMat;
 varying vec3 vRel;
 varying vec3 vWorld;
 varying vec4 vShadow;
+#ifdef CAR
+varying vec3 vLocal;
+#endif
 void main() {
+#ifdef INSTANCED
+  vec3 p = aPos * aInst.w;
+  float sway = aMat.w * uWind.z;
+  float ph = uWind.w * 1.7 + aInst2.w;
+  p.xz += uWind.xy * sway * (0.55 + 0.45 * sin(ph) + 0.25 * sin(ph * 2.7 + aPos.y));
+  vec4 w = vec4(p.x * aInst2.x + p.z * aInst2.y, p.y, p.z * aInst2.x - p.x * aInst2.y, 1.0);
+  w.xyz += aInst.xyz;
+  vNormal = vec3(aNormal.x * aInst2.x + aNormal.z * aInst2.y, aNormal.y, aNormal.z * aInst2.x - aNormal.x * aInst2.y);
+  vColor = vec4(aColor.rgb * mix(aInst2.z, 1.0, aColor.a), aColor.a);
+#else
   vec4 w = uModel * vec4(aPos, 1.0);
-  vNormal = (uModel * vec4(aNormal, 0.0)).xyz;
+  vNormal = (uModel * vec4(aNormal.xyz, 0.0)).xyz;
   vColor = aColor;
-  vMat = aMat;
+#endif
+#ifdef CAR
+  vLocal = aPos;
+#endif
+  vMat = vec4(aMat.xyz, aNormal.w);
+#ifdef CAR
+  vMat.y = aMat.w; // cars: paint flag instead of ground detail
+#endif
   vWorld = w.xyz;
   // Camera-relative position interpolates exactly; distance is taken per
   // pixel so fog stays correct across large triangles (water, terrain).
@@ -115,11 +237,12 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyAmb;
 uniform vec3 uGroundAmb;
 uniform vec3 uFogColor;
-uniform vec2 uFog;
+uniform vec4 uFog; // near, far, ground-fog density, ground-fog height
 uniform vec3 uTint;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundRefl;
+uniform vec3 uGlowRefl;
 uniform sampler2D uDetail;
 uniform sampler2D uShadowMap;
 uniform float uShadowOn;
@@ -127,12 +250,19 @@ uniform float uShadowTexel;
 uniform float uShadowSoft;
 uniform float uWater;
 uniform float uTime;
+uniform float uWet;
 varying vec3 vNormal;
 varying vec4 vColor;
-varying vec2 vMat;
+varying vec4 vMat;
 varying vec3 vRel;
 varying vec3 vWorld;
 varying vec4 vShadow;
+#ifdef CAR
+varying vec3 vLocal;
+uniform vec3 uAccent;
+uniform vec3 uStripe;
+uniform vec4 uLivery; // pattern, half width, belt height, half length
+#endif
 
 vec3 skyColour(vec3 d) {
   if (d.y < 0.0) return mix(uSkyHorizon, uGroundRefl, clamp(-d.y * 3.0, 0.0, 1.0));
@@ -169,6 +299,32 @@ float shadowAt(vec4 sp, float ndl) {
   return mix(1.0, s, edge);
 }
 
+#ifdef CAR
+float band(float v, float a, float b) {
+  return smoothstep(a - 0.008, a + 0.008, v) * (1.0 - smoothstep(b - 0.008, b + 0.008, v));
+}
+// Livery patterns painted over the body colour in the car's own space.
+vec3 livery(vec3 base, vec3 n) {
+  float k = uLivery.x;
+  float ax = abs(vLocal.x);
+  float hw = uLivery.y;
+  float up = smoothstep(0.25, 0.45, vLocal.y / uLivery.z);
+  if (k < 1.5) return mix(base, uStripe, band(ax, hw * 0.09, hw * 0.3) * up); // racing
+  if (k < 2.5) { // tri: one wide centre band with thin edges
+    base = mix(base, uAccent, (1.0 - smoothstep(hw * 0.2, hw * 0.2 + 0.016, ax)) * up);
+    return mix(base, uStripe, band(ax, hw * 0.25, hw * 0.31) * up);
+  }
+  if (k < 3.5) { // side: a rising flash along the flank
+    float h = vLocal.y - uLivery.z * (0.62 + 0.16 * vLocal.z / uLivery.w);
+    return mix(base, uStripe, band(h, -0.07, 0.07) * smoothstep(hw * 0.55, hw * 0.62, ax));
+  }
+  if (k < 4.5) return mix(base, uAccent, smoothstep(uLivery.z * 1.02 - 0.01, uLivery.z * 1.02 + 0.01, vLocal.y)); // two-tone
+  if (k < 5.5) return mix(uAccent, base, smoothstep(uLivery.z * 0.6 - 0.01, uLivery.z * 0.6 + 0.01, vLocal.y)); // lower
+  float d = vLocal.z + vLocal.y * 0.7; // split: raked colour change
+  return mix(uAccent, base, smoothstep(-0.01, 0.01, d));
+}
+#endif
+
 void main() {
   vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
   if (uWater > 0.5) {
@@ -178,39 +334,90 @@ void main() {
       cos(vWorld.z * 0.31 + uTime * 1.1) * 0.05 + cos(vWorld.x * 0.8 + uTime * 1.9) * 0.03));
   }
   vec3 V = normalize(-vRel);
+  float ao = vMat.w;
   float ndl = max(dot(n, uSunDir), 0.0);
   float sh = uShadowOn > 0.5 && ndl > 0.0 ? shadowAt(vShadow, ndl) : 1.0;
-  float diff = ndl * sh;
-  vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
+  float diff = ndl * sh * (0.55 + 0.45 * ao);
+  vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5) * ao;
+  float spec = vMat.x;
+  float metal = vMat.z;
+  vec3 base = vColor.rgb * uTint;
+#ifdef CAR
+  if (uLivery.x > 0.5 && vMat.y > 0.5) base = livery(base, n);
+#else
   float d1 = texture2D(uDetail, vWorld.xz * 0.29).r;
+#ifdef LOW
+  float detail = mix(1.0, 0.74 + 0.52 * d1, vMat.y);
+#else
   float d2 = texture2D(uDetail, vWorld.xz * 0.023).g;
   float detail = mix(1.0, (0.74 + 0.52 * d1) * (0.84 + 0.32 * d2), vMat.y);
-  vec3 base = vColor.rgb * uTint * detail;
-  vec3 col = base * (amb + uSunColor * diff);
-  if (vMat.x > 0.0) {
+  // Wet ground: puddles gather in the low patches and mirror the sky.
+  if (uWet > 0.0 && n.y > 0.8) {
+    float puddle = smoothstep(0.62, 0.35, d2) * uWet;
+    spec = max(spec, 0.25 * uWet + 0.75 * puddle);
+    base *= 1.0 - 0.35 * uWet;
+    detail = mix(detail, 1.0, puddle * 0.7);
+  }
+#endif
+  base *= detail;
+#endif
+#ifdef CAR
+  amb *= 1.3; // bounce light off the road keeps car sides from going flat
+#endif
+  vec3 col = base * (amb + uSunColor * diff) * (1.0 - 0.5 * metal);
+  if (spec > 0.0) {
     float ndv = max(dot(n, V), 0.0);
+    vec3 R = reflect(-V, n);
+    vec3 env = skyColour(R) + uGlowRefl * smoothstep(0.35, 0.0, abs(R.y - 0.08));
+#ifdef CAR
+    // A soft bright band along the horizon draws the body's curves.
+    env += (uSkyHorizon * 0.5 + uSunColor * 0.25) * smoothstep(0.3, 0.0, abs(R.y - 0.2));
+#endif
+    float lit = (0.55 + 0.45 * sh) * (0.35 + 0.65 * ao);
+    // Metal mirrors its surroundings in its own colour.
+    col += base * env * metal * (0.75 + 0.5 * R.y) * lit * 1.5;
     float fres = 0.05 + 0.95 * pow(1.0 - ndv, 4.0);
-    vec3 env = skyColour(reflect(-V, n));
-    col = mix(col, env * (0.55 + 0.45 * sh), fres * vMat.x);
+    col = mix(col, env * lit, fres * spec);
     vec3 H = normalize(uSunDir + V);
-    col += uSunColor * pow(max(dot(n, H), 0.0), 90.0) * vMat.x * 1.6 * sh;
+    float ndh = max(dot(n, H), 0.0);
+    col += uSunColor * pow(ndh, 90.0) * spec * 1.6 * sh;
+#ifdef CAR
+    // Broad sheen of metallic paint under the clear coat.
+    col += base * uSunColor * pow(ndh, 14.0) * metal * 0.7 * sh;
+#endif
   }
   col = mix(col, vColor.rgb * 1.25, vColor.a);
   float dist = length(vRel);
   float f = clamp((dist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
   f = f * f * (3.0 - 2.0 * f);
+#ifndef LOW
+  // Low-lying mist: thicker near the ground, clear above.
+  if (uFog.z > 0.0) f = max(f, (1.0 - exp(-dist * uFog.z)) * clamp(1.0 - (vWorld.y - uFog.w) * 0.12, 0.0, 1.0));
+#endif
   vec3 fogC = uFogColor + uSunColor * 0.22 * pow(max(dot(vRel / max(dist, 0.001), uSunDir), 0.0), 6.0);
-  col = mix(col, fogC, f);
+  col = mix(col, fogC, f * (1.0 - 0.35 * vColor.a));
   // Gentle filmic shoulder keeps highlights from clipping.
   col = col * (1.0 + col * 0.08) / (1.0 + col * 0.35);
   gl_FragColor = vec4(col * 1.12, 1.0);
 }`;
 
+/** Prefix shader source with variant #defines. */
+export const withDefines = (src, defs) => defs.map((d) => `#define ${d}\n`).join('') + src;
+
 export const DEPTH_VS = `
 attribute vec3 aPos;
-uniform mat4 uModel;
 uniform mat4 uLightVP;
-void main() { gl_Position = uLightVP * uModel * vec4(aPos, 1.0); }`;
+#ifdef INSTANCED
+attribute vec4 aInst;
+attribute vec4 aInst2;
+void main() {
+  vec3 p = aPos * aInst.w;
+  gl_Position = uLightVP * vec4(vec3(p.x * aInst2.x + p.z * aInst2.y, p.y, p.z * aInst2.x - p.x * aInst2.y) + aInst.xyz, 1.0);
+}
+#else
+uniform mat4 uModel;
+void main() { gl_Position = uLightVP * uModel * vec4(aPos, 1.0); }
+#endif`;
 
 export const DEPTH_FS = `
 precision mediump float;

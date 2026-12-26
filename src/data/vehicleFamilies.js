@@ -4,6 +4,8 @@
 // family: options, size scaling and stat tweaks, so the roster can grow to
 // dozens of vehicles as data.
 
+import { FLEET_CLASSES } from './fleet.js';
+
 // Base handling (sim units, 240 units = 1 m; lateral x normalised to the
 // road half-width). Families override what makes them feel different.
 const BASE_HANDLING = {
@@ -24,6 +26,10 @@ const BASE_HANDLING = {
   offroadDecel: 9000,
   offroadGrip: 0.55,
   jumpBoost: 1, // launch speed multiplier off ramps
+  iceGrip: 0, // share of the grip lost on ice and snow this vehicle keeps
+  wetGrip: 0, // the same for wet roads and water
+  tough: 0, // share of the speed lost in knocks this vehicle keeps
+  drift: 1, // drift score multiplier
 };
 
 const wheels4 = (x, zf, zr, radius, width, extra = {}) => ({
@@ -1158,8 +1164,14 @@ export const FAMILIES = {
 
 export const FAMILY_ORDER = ['race', 'sports', 'muscle', 'hatch', 'jeep', 'suv', 'pickup', 'monster', 'truck', 'rig', 'bus', 'tractor', 'bike'];
 
+/** Label, engine and camera of a family or fleet class. */
+export const familyInfo = (family) => FAMILIES[family] || FLEET_CLASSES[family];
+
+/** The older family a vehicle counts as in family-only events. */
+export const kinOf = (family) => FLEET_CLASSES[family]?.kin || family;
+
 export function familyHandling(family, tweak = {}) {
-  return { ...BASE_HANDLING, ...FAMILIES[family].handling, ...tweak };
+  return { ...BASE_HANDLING, ...familyInfo(family).handling, ...tweak };
 }
 
 /** Uniformly scale a model (sx width, sy height, sz length); wheels keep their size unless given. */

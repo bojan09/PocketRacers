@@ -3,7 +3,7 @@
 
 import { GameLoop } from './core/loop.js';
 import { loadSettings, saveSettings } from './core/settings.js';
-import { TRAFFIC_MODELS, TRAFFIC_PAINTS } from './data/cars.js';
+import { TRAFFIC_VEHICLES } from './data/cars.js';
 import { makeVehicle, nitroColour, VEHICLE_BY_ID } from './data/vehicles.js';
 import { Garage } from './core/garage.js';
 import { GarageScreen } from './ui/garageScreen.js';
@@ -65,7 +65,7 @@ try {
     $('fx-overlay'),
     track,
     car,
-    TRAFFIC_PAINTS.map((paint) => ({ model: TRAFFIC_MODELS[paint.model], paint })),
+    TRAFFIC_VEHICLES,
   );
 } catch (err) {
   $('no-webgl').hidden = false;
@@ -993,4 +993,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSe
 if (new URLSearchParams(location.search).has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
-window.__pocketRacers = { session, audio, get free() { return free; }, get worldMode() { return worldMode; }, enterWorld, explore, minimap, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, profiles, gate, startEvent, nextEvent, loadTrack, get trackId() { return trackId; }, get race() { return race; }, get car() { return car; }, get mode() { return mode; } };
+window.__pocketRacers = { session, audio, makeVehicle, get free() { return free; }, get worldMode() { return worldMode; }, enterWorld, explore, minimap, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, profiles, gate, startEvent, nextEvent, loadTrack, get trackId() { return trackId; }, get race() { return race; }, get car() { return car; }, get mode() { return mode; } };

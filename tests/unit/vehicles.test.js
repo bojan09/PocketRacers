@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VEHICLES, makeVehicle, vehicleStats, resolveLook, VEHICLE_BY_ID, LIVERIES, upgradeCost, UPGRADES } from '../../src/data/vehicles.js';
+import { VEHICLES, ORIGINALS, makeVehicle, vehicleStats, resolveLook, VEHICLE_BY_ID, LIVERIES, upgradeCost, UPGRADES } from '../../src/data/vehicles.js';
 import { kitSlots, KIT_OPTIONS } from '../../src/data/kits.js';
 import { FAMILIES } from '../../src/data/vehicleFamilies.js';
 import { ENGINE_PROFILES, Gearbox } from '../../src/audio/engine.js';
 import { buildCarBody, buildWheel, wheelSize } from '../../src/render3d/carModel.js';
 import { Garage, sanitizeGarage, freshGarage } from '../../src/core/garage.js';
 import { Progress } from '../../src/core/progress.js';
-import { TRAFFIC_MODELS, TRAFFIC_PAINTS } from '../../src/data/cars.js';
+import { TRAFFIC_VEHICLES } from '../../src/data/cars.js';
 import { tyreIntersections } from './wheelClearance.js';
 import { buildTrack3D } from '../../src/world/track3d.js';
 import testTrack from '../../src/data/tracks/testTrack.js';
@@ -27,11 +27,11 @@ test('roster: unique ids and names, every family covered, free starters exist', 
   assert.equal(new Set(VEHICLES.map((v) => v.name)).size, VEHICLES.length);
   for (const f of Object.keys(FAMILIES)) assert.ok(VEHICLES.some((v) => v.family === f), `no vehicle in ${f}`);
   assert.ok(VEHICLES.filter((v) => v.price === 0).length >= 2);
-  for (const v of VEHICLES) assert.ok(ENGINE_PROFILES[FAMILIES[v.family].engine], `${v.id} engine`);
+  for (const v of VEHICLES) assert.ok(ENGINE_PROFILES[makeVehicle(v.id).engine], `${v.id} engine`);
 });
 
 test('every vehicle builds a sane model with every livery and rim', () => {
-  for (const v of VEHICLES) {
+  for (const v of ORIGINALS) {
     for (const livery of LIVERIES) {
       const def = makeVehicle(v.id, { livery, rimStyle: 'steel', ride: 'max' });
       const { body, anchors } = buildCarBody(def.model, def.paint);
@@ -55,17 +55,13 @@ test('every vehicle builds a sane model with every livery and rim', () => {
 });
 
 test('tyres never intersect the body, parts or wheel arches (any ride height, full steering)', () => {
-  for (const v of VEHICLES) {
+  for (const v of ORIGINALS) {
     for (const ride of ['low', 'stock', 'lifted', 'max']) {
       const def = makeVehicle(v.id, { ride, livery: 'racing' });
       const { body, anchors } = buildCarBody(def.model, def.paint);
       const hits = tyreIntersections(def.model, body, anchors);
       assert.equal(hits.length, 0, `${v.id} (${ride}): ${JSON.stringify(hits.slice(0, 2))}`);
     }
-  }
-  for (const [id, model] of Object.entries(TRAFFIC_MODELS)) {
-    const { body, anchors } = buildCarBody(model, TRAFFIC_PAINTS[0]);
-    assert.equal(tyreIntersections(model, body, anchors).length, 0, `traffic ${id}`);
   }
 });
 
@@ -188,7 +184,7 @@ test('roster: about 50 vehicles, every family has at least 4', () => {
 });
 
 test('body kits never touch the tyres (every option, every vehicle)', () => {
-  for (const v of VEHICLES) {
+  for (const v of ORIGINALS) {
     const slots = kitSlots(v);
     const kits = [Object.fromEntries(slots.map((s) => [s, KIT_OPTIONS[s].at(-1)]))];
     for (const s of slots) for (const o of KIT_OPTIONS[s]) kits.push({ [s]: o });

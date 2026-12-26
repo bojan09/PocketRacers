@@ -51,6 +51,7 @@ def quicksilver(c):
     c.roundel(-.4, .74, .13, 'accent')
     c.tube([(.24, .96, -.3), (.36, 1.0, -.32)], .008, 'chrome', True, 5)
     c.cyl((.38, 1.0, -.32), .045, .015, 'chrome', 'z', 12, True)
+    c.box((0, .6, 2.22), (.035, .035, .03), 'lamp', bevel=.008)
 
 
 @car('brass-comet')
@@ -145,6 +146,8 @@ def emerald_ghost(c):
     for x in (.4,):
         c.tube([(x, .9, -.1), (x + .1, .98, -.12)], .008, 'chrome', True, 5)
         c.cyl((x + .12, .99, -.12), .05, .015, 'chrome', 'z', 12, True)
+    for x in (-.05, .05):
+        c.box((x, .66, 1.98), (.03, .04, .06), 'lamp', bevel=.008)
 
 
 @car('belly-tanker')

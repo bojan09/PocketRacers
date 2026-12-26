@@ -50,7 +50,7 @@ export const TINTS = { clear: '#1f2b45', dark: '#0d1220', blue: '#1d4f8a', gold:
 
 /** Slots offered for a vehicle (light bars only where none is built in). */
 export function kitSlots(v) {
-  return KIT_SLOTS[v.family].filter((s) => !(s === 'lightbar' && v.opts?.lightBar));
+  return (KIT_SLOTS[v.family] || []).filter((s) => !(s === 'lightbar' && v.opts?.lightBar));
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -225,7 +225,7 @@ function roofSpot(m, v) {
 
 const GOLD = [1, 0.78, 0.18];
 
-function topperParts(kind, { y, z, k }) {
+export function topperParts(kind, { y, z, k }) {
   const s = (v) => v * k;
   if (kind === 'crown') {
     const parts = [{ cyl: [0, y + s(0.09), z, s(0.22), s(0.09), 'y'], topR: s(0.24), paint: GOLD, sides: 18 }];

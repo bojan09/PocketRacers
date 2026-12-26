@@ -8,6 +8,7 @@
     "serve": "node tools/serve.mjs",
     "test": "node --test \"tests/unit/*.test.js\"",
     "test:e2e": "node tests/e2e/smoke.mjs",
+    "fleet": "node tools/fleet-meta.mjs",
     "sw": "node tools/precache.mjs"
   }
 }

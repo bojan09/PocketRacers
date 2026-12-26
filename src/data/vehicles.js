@@ -1,18 +1,20 @@
-// The vehicle roster. Each entry is a variant of a family (see
-// vehicleFamilies.js): body options, size, stat tweaks, default paint and an
-// unlock price in earned points (0 = free from the start). All names are
-// invented; no real makes, models or badges.
+// The vehicle roster: the original 65 vehicles below, built in code from
+// families (see vehicleFamilies.js), plus the 100 Blender-built vehicles in
+// fleet.js. Each original is a variant of a family: body options, size, stat
+// tweaks, default paint and an unlock price in earned points (0 = free from
+// the start). All names are invented; no real makes, models or badges.
 
-import { FAMILIES, familyHandling, scaleModel } from './vehicleFamilies.js';
+import { FAMILIES, familyHandling, familyInfo, scaleModel } from './vehicleFamilies.js';
+import { FLEET, RARITIES, RARITY_COLOURS } from './fleet.js';
 import { LIVERIES, RIM_STYLES, wheelSize } from '../render3d/carModel.js';
-import { applyKit, KIT_OPTIONS, NEON_COLOURS, TINTS } from './kits.js';
+import { applyKit, KIT_OPTIONS, NEON_COLOURS, TINTS, TOPPERS } from './kits.js';
 
 const UNITS_PER_METRE = 240;
 
 // Paint shorthand: [body, accent, stripe, rim].
 const P = (body, accent, stripe, rim) => ({ body, accent, stripe, rim });
 
-export const VEHICLES = [
+export const ORIGINALS = [
   // ------------------------------------------------------------- race
   { id: 'bolt', name: 'Bolt R', family: 'race', price: 9000, paint: P('#06d6a0', '#1b1f3b', '#ffffff', '#1b1f3b'), livery: 'racing' },
   { id: 'rocket', name: 'Rocket Junior', family: 'race', price: 6000, opts: { formula: true }, scale: [0.94, 0.95, 0.94], tweak: { maxSpeed: 13400, accel: 6000 }, paint: P('#4cc9f0', '#ffd23f', '#ffffff', '#1b1f3b'), livery: 'racing' },
@@ -102,6 +104,15 @@ export const VEHICLES = [
   { id: 'harvest', name: 'Big Harvest', family: 'tractor', price: 6000, scale: [1.06, 1.06, 1.06], tweak: { maxSpeed: 10300, accel: 4700 }, paint: P('#2b6fd6', '#f4f6fa', '#ffffff', '#f4f6fa'), livery: 'clean' },
 ];
 
+// Rarity of the originals follows their price.
+for (const v of ORIGINALS) {
+  v.rarity = v.price >= 14000 ? 'epic' : v.price >= 7500 ? 'rare' : v.price >= 2500 ? 'uncommon' : 'common';
+  v.unlock = { price: v.price };
+}
+
+export const VEHICLES = [...ORIGINALS, ...FLEET];
+export { RARITIES, RARITY_COLOURS };
+
 export const VEHICLE_BY_ID = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
 export const DEFAULT_VEHICLE = 'zippy';
 
@@ -109,6 +120,10 @@ export const DEFAULT_VEHICLE = 'zippy';
 export const PAINT_SWATCHES = ['#ff4d5e', '#ff8c42', '#ffbe0b', '#ffe14d', '#8ac926', '#06d6a0', '#2ec4b6', '#4cc9f0', '#2b6fd6', '#7b5cff', '#c77dff', '#ff006e', '#f4f6fa', '#9aa5b1', '#3a3f4b', '#1b1f3b'];
 export const RIM_SWATCHES = ['#dfe7f0', '#c9d3de', '#ffd23f', '#ff4d5e', '#2ec4b6', '#4cc9f0', '#7b5cff', '#1b1f3b'];
 export const RIDE_HEIGHTS = { low: -0.04, stock: 0, lifted: 0.08, max: 0.16 };
+/** Wheel designs for the Blender-built vehicles (see assets/models/wheels.glb). */
+export const WHEEL_STYLES = ['stock', 'five', 'twin', 'mesh', 'turbine', 'dish', 'steelie', 'wire', 'rally', 'beadlock', 'aero', 'blade', 'ring', 'star', 'candy'];
+/** Wheel choices for a vehicle. */
+export const rimChoices = (v) => (v.glb ? WHEEL_STYLES : RIM_STYLES);
 export { LIVERIES, RIM_STYLES, KIT_OPTIONS, NEON_COLOURS, TINTS };
 
 // Performance upgrades: 5 levels each, bought with points per vehicle.
@@ -119,7 +134,9 @@ const UPGRADE_BASE = [400, 800, 1500, 2500, 4000];
 /** Points for the next level of an upgrade (pricier for pricier vehicles). */
 export function upgradeCost(id, level) {
   const v = VEHICLE_BY_ID[id];
-  const tier = Math.min(2.2, Math.max(0.6, 0.6 + v.price / 10000));
+  // Vehicles won rather than bought cost what their rarity suggests.
+  const worth = v.price || (v.glb ? [2000, 6000, 12000, 18000, 24000][RARITIES.indexOf(v.rarity)] : 0);
+  const tier = Math.min(2.2, Math.max(0.6, 0.6 + worth / 10000));
   return Math.round((UPGRADE_BASE[level] * tier) / 50) * 50;
 }
 
@@ -142,6 +159,7 @@ export function upgradedHandling(v, up = {}) {
 
 const familyRims = {};
 function defaultRim(v) {
+  if (v.glb) return 'stock';
   const key = `${v.family}:${JSON.stringify(v.opts || {})}`;
   if (!(key in familyRims)) familyRims[key] = FAMILIES[v.family].build(v.opts || {}).wheels.rimStyle || 'spokes';
   return v.rimStyle || familyRims[key];
@@ -159,6 +177,7 @@ export function resolveLook(v, custom = {}) {
     livery: custom.livery || v.livery || 'clean',
     rimStyle: custom.rimStyle || defaultRim(v),
     ride: (custom.ride !== undefined ? RIDE_HEIGHTS[custom.ride] : v.ride) || 0,
+    glow: v.paint.glow || '#7ce7ff',
   };
 }
 
@@ -191,7 +210,8 @@ export function nitroColour(look) {
  */
 export function makeVehicle(id, custom = {}, upgrades = {}) {
   const v = VEHICLE_BY_ID[id] || VEHICLE_BY_ID[DEFAULT_VEHICLE];
-  const fam = FAMILIES[v.family];
+  const fam = familyInfo(v.family);
+  if (v.glb) return makeFleetVehicle(v, fam, custom, upgrades);
   const model = applyKit(scaleModel(fam.build(v.opts || {}), v.scale || [1, 1, 1]), v, custom);
   const halfWidth = Math.max(...model.body.map((s) => s[1]), ...model.wheels.positions.map((p, i) => Math.abs(p[0]) + wheelSize(model.wheels, i).width / 2));
   const length = model.body[model.body.length - 1][0] - model.body[0][0];
@@ -209,6 +229,26 @@ export function makeVehicle(id, custom = {}, upgrades = {}) {
   };
 }
 
+function makeFleetVehicle(v, fam, custom, upgrades) {
+  const m = v.meta;
+  const big = Math.max(0, m.rear - m.front - 5) * 0.06 + Math.max(0, m.height - 1.7) * 0.18;
+  return {
+    id: v.id,
+    name: v.name,
+    family: v.family,
+    engine: v.engine,
+    camera: fam.camera + big,
+    widthWorld: Math.round(m.half * 2 * UNITS_PER_METRE * 1.02),
+    lengthWorld: Math.round((m.rear - m.front) * UNITS_PER_METRE * 0.94),
+    handling: upgradedHandling(v, upgrades),
+    glb: v.glb,
+    meta: m,
+    topper: Object.hasOwn(TOPPERS, custom.topper) ? custom.topper : 'none',
+    neon: custom.neon && custom.neon !== 'none' ? custom.neon : null,
+    paint: resolveLook(v, custom),
+  };
+}
+
 /** 1..10 bars for the garage stats panel. */
 export function vehicleStats(id, upgrades = {}) {
   const h = upgradedHandling(VEHICLE_BY_ID[id], upgrades);
@@ -216,7 +256,8 @@ export function vehicleStats(id, upgrades = {}) {
   return {
     speed: bar(h.maxSpeed, 9500, 16500),
     accel: bar(h.accel, 3000, 8500),
-    handling: bar(h.grip * h.steerSpeed, 11, 31),
+    handling: bar(h.grip * h.steerSpeed, 11, 35),
+    braking: bar(h.brake, 9000, 19500),
     offroad: bar(h.offroadTop, 0.35, 0.92),
   };
 }
