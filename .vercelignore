@@ -3,3 +3,5 @@ tools/
 package.json
 README.md
 .gitignore
+docs/
+assets/blender/
