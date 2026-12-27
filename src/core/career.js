@@ -2,6 +2,10 @@
 // load, like the garage.
 
 import { EVENTS, EVENT_BY_ID } from '../data/events.js';
+import { WORLD_EVENTS, WORLD_EVENT_BY_ID, eventsOf } from '../data/worldEvents.js';
+
+export const ALL_EVENTS = [...EVENTS, ...WORLD_EVENTS];
+export const TOTAL_STARS = ALL_EVENTS.length * 3;
 
 const KEY = 'pocketracers.career';
 const VERSION = 1;
@@ -10,7 +14,7 @@ export function sanitizeCareer(raw) {
   const c = { v: VERSION, events: {} };
   if (!raw || typeof raw !== 'object' || raw.v !== VERSION || !raw.events || typeof raw.events !== 'object') return c;
   for (const [id, r] of Object.entries(raw.events)) {
-    if (!EVENT_BY_ID[id] || !r || typeof r !== 'object') continue;
+    if (!(EVENT_BY_ID[id] || WORLD_EVENT_BY_ID[id]) || !r || typeof r !== 'object') continue;
     const stars = Number.isInteger(r.stars) ? Math.max(0, Math.min(3, r.stars)) : 0;
     const best = Number.isFinite(r.best) && r.best > 0 ? r.best : null;
     c.events[id] = { stars, best };
@@ -43,12 +47,18 @@ export class Career {
     return this.state.events[id]?.best || null;
   }
 
+  /** Every star won, in the classic career and in the worlds. */
   get totalStars() {
-    return EVENTS.reduce((n, e) => n + this.stars(e.id), 0);
+    return ALL_EVENTS.reduce((n, e) => n + this.stars(e.id), 0);
   }
 
+  worldStars(world) {
+    return eventsOf(world).reduce((n, e) => n + this.stars(e.id), 0);
+  }
+
+  /** World events open with stars from the same world, classic ones with any. */
   unlocked(event) {
-    return this.totalStars >= event.need;
+    return (event.world ? this.worldStars(event.world) : this.totalStars) >= event.need;
   }
 
   /**

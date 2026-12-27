@@ -12,9 +12,10 @@ export const DIFFICULTY = {
   easy: { skill: 0.86, corner: 0.8, nitro: 0.4 },
   normal: { skill: 0.93, corner: 0.9, nitro: 0.7 },
   hard: { skill: 0.985, corner: 0.97, nitro: 1 },
+  expert: { skill: 1.02, corner: 1, nitro: 1 },
 };
 /** The next easier AI level (for Little Driver races). */
-export const EASIER = { kid: 'kid', easy: 'kid', normal: 'easy', hard: 'normal' };
+export const EASIER = { kid: 'kid', easy: 'kid', normal: 'easy', hard: 'normal', expert: 'normal' };
 const NITRO_REGEN = 0.05; // AI tanks refill slowly (they don't score tricks)
 const RUBBER_BAND = 9000; // sim units of gap before catch-up/slow-down kicks in
 

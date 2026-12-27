@@ -71,6 +71,9 @@ const HAZARD_MODELS = { lavaspout: 'vent' };
 const STORMS = { sand: { drops: 'sand', haze: 0.62 }, snow: { drops: 'blizzard', haze: 0.55 }, ash: { drops: 'ashfall', haze: 0.45 }, rain: { drops: 'downpour', haze: 0.3 } };
 
 /** Colour of the rainbow at time t (one turn every three seconds). */
+/** Cars that just came back blink for a moment. */
+const blinkOff = (t) => (t * 12) % 1 < 0.42;
+
 function rainbow(out, t) {
   for (let i = 0; i < 3; i++) {
     const k = (((t / 3 + (3 - i) / 3) % 1) + 1) % 1;
@@ -550,6 +553,17 @@ export class Renderer3D {
     this.playerSprings.reset();
   }
 
+  /** A tumbling car trails smoke, and sparks when it scrapes along the road. */
+  wreckSmoke(f, s, dt) {
+    const P = this.particles;
+    const r = this.rand;
+    const v = s.speed * this.track.metresPerUnit;
+    if (r() < dt * 26) P.spawn('smoke', f.pos[0], f.pos[1] + 0.8, f.pos[2], f.T[0] * v * 0.4, 1.4 + r(), f.T[2] * v * 0.4, 0.6 + r() * 0.5, 1);
+    if (s.air < 0.15 && v > 4) {
+      for (let k = r() * dt * 90; k > 0.35; k--) P.spawn('spark', f.pos[0] + (r() - 0.5) * 1.6, f.pos[1] + 0.15, f.pos[2] + (r() - 0.5) * 1.6, f.T[0] * v * 0.7 + (r() - 0.5) * 5, 1 + r() * 3, f.T[2] * v * 0.7 + (r() - 0.5) * 5, 0.07, 0.35);
+    }
+  }
+
   /** The body on its springs: lean, squat and bounce over the wheels. */
   springBody(out, m, springs, anchors) {
     out.set(m);
@@ -578,6 +592,20 @@ export class Renderer3D {
     const p = session.player;
     const f = this.frame2;
     const r = this.rand;
+    if (e.type === 'takedown') {
+      // Sparks, bits of bodywork and a burst of smoke where it happened.
+      this.track.frame(e.z, e.x, f, e.route);
+      const v = p.speed * this.track.metresPerUnit * 0.6;
+      const [x, y, z] = [f.pos[0], f.pos[1] + 0.7, f.pos[2]];
+      const n = e.racer ? 1 : 0.6;
+      for (let i = 0; i < 34 * n; i++) this.particles.spawn('spark', x, y, z, f.T[0] * v + (r() - 0.5) * 18, 2 + r() * 9, f.T[2] * v + (r() - 0.5) * 18, 0.1, 0.4 + r() * 0.5);
+      for (let i = 0; i < 14 * n; i++) this.particles.spawn('debris', x, y, z, f.T[0] * v + (r() - 0.5) * 12, 4 + r() * 7, f.T[2] * v + (r() - 0.5) * 12, 0.16 + r() * 0.18, 1.3);
+      for (let i = 0; i < 16 * n; i++) this.particles.spawn('smoke', x + (r() - 0.5) * 2, y, z + (r() - 0.5) * 2, f.T[0] * v * 0.5, 1 + r() * 2, f.T[2] * v * 0.5, 0.7 + r() * 0.5, 0.9);
+      this.flash = Math.max(this.flash, e.racer ? 0.3 : 0.12);
+      if (!this.reduceEffects) this.shake = Math.max(this.shake, e.racer ? 0.5 : 0.25);
+      this.playerSprings.hit(0.5);
+      return;
+    }
     if (e.type === 'land') {
       this.track.frame(p.z, p.x, f, p.route);
       const n = Math.round(10 + 20 * e.strength);
@@ -854,6 +882,7 @@ export class Renderer3D {
       const cz = this.lerpZ(c.prevZ, c.z, alpha);
       const tf = T.frame(cz, c.x, this.frame2);
       if (!this.near(tf.pos, fogFar)) continue;
+      if (c.ghost > 0 && blinkOff(session.time)) continue;
       const d = this.carDraws[this.carDrawCount++];
       d.meshes = this.trafficMesh(c.paint);
       mat4.fromBasis(d.m, tf.R, tf.U, [-tf.T[0], -tf.T[1], -tf.T[2]], tf.pos);
@@ -863,6 +892,13 @@ export class Renderer3D {
         const u = kt / 0.9;
         mat4.translate(d.m, d.m, 0, Math.sin(Math.PI * u) * 0.7, 0);
         mat4.rotateY(d.m, d.m, (c.knockDir || 1) * Math.PI * 2 * (1 - (1 - u) * (1 - u)));
+      }
+      if (c.wreck > 0) {
+        mat4.translate(d.m, d.m, 0, c.air + 0.65, 0);
+        mat4.rotateY(d.m, d.m, -c.spin);
+        mat4.rotateZ(d.m, d.m, -c.roll);
+        mat4.translate(d.m, d.m, 0, -0.65, 0);
+        this.wreckSmoke(tf, c, dt);
       }
       d.body.set(d.m);
       d.spin = this.time * c.speed * mpu;
@@ -880,6 +916,8 @@ export class Renderer3D {
       const d = this.carDraws[this.carDrawCount];
       const rair = this.racerMatrix(r.p, alpha, meshes.anchors, d.m, rf);
       if (!this.near(rf.pos, fogFar)) return;
+      if (r.p.ghost > 0 && blinkOff(session.time)) return;
+      if (r.p.wreck > 0) this.wreckSmoke(rf, r.p, dt);
       this.carDrawCount++;
       const rs = r.p.speed * mpu;
       meshes.spin += rs * dt;

@@ -18,6 +18,18 @@ const num = (v, max = 1e9) => (Number.isFinite(v) && v >= 0 ? Math.min(max, Math
 const strings = (a, max = 400) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && x.length < 60))].slice(0, max) : []);
 const numbers = (o, max) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k, v]) => k.length < 80 && Number.isFinite(v) && v >= 0).map(([k, v]) => [k, num(v, max)])) : {});
 
+/** A saved championship: {id, round, points: {name: pts}}. */
+function cupRun(c) {
+  if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !Number.isInteger(c.round) || c.round < 0 || c.round > 9) return null;
+  return { id: c.id, round: c.round, points: numbers(c.points, 999) };
+}
+
+const bits = (m) => {
+  let n = 0;
+  for (; m; m >>= 1) n += m & 1;
+  return n;
+};
+
 export class Player {
   constructor(storage = globalThis.localStorage) {
     this.storage = storage;
@@ -36,7 +48,9 @@ export class Player {
     this.cups = numbers(raw.cups, 3); // championship id -> best medal (3 = gold)
     this.feats = numbers(raw.feats, 1);
     this.tokens = numbers(raw.tokens, 255); // track id -> bit per hidden token
+    this.routes = numbers(raw.routes, 255); // track id -> bit per shortcut taken
     this.stats = numbers(raw.stats); // lifetime counters
+    this.cupRun = cupRun(raw.cupRun); // the championship being driven, if any
     this.favourites = strings(raw.favourites);
     this.seen = strings(raw.seen); // vehicles looked at since they unlocked
     this.dirty = false;
@@ -60,6 +74,20 @@ export class Player {
     this.xp += num(n);
     this.dirty = true;
     return this.level - before;
+  }
+
+  /** Set bit k for a track in `tokens` or `routes`; true if it was new. */
+  mark(map, track, k) {
+    const old = this[map][track] || 0;
+    if (old & (1 << k)) return false;
+    this[map][track] = old | (1 << k);
+    this.dirty = true;
+    return true;
+  }
+
+  /** How many tokens or shortcuts are marked, on all tracks. */
+  marked(map) {
+    return Object.values(this[map]).reduce((n, m) => n + bits(m), 0);
   }
 
   /** Lifetime counter: add n (or keep the best with `max`). */
@@ -91,9 +119,9 @@ export class Player {
 
   save() {
     if (!this.dirty) return;
-    const { xp, cups, feats, tokens, stats, favourites, seen } = this;
+    const { xp, cups, feats, tokens, routes, stats, cupRun, favourites, seen } = this;
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, stats, favourites, seen }));
+      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, cupRun, favourites, seen }));
       this.dirty = false;
     } catch {
       /* full or blocked: keep in memory */

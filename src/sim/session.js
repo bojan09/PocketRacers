@@ -6,6 +6,7 @@ import { approach, clamp, loopDelta, mulberry32, wrap } from '../core/util.js';
 import { AIR_GRAVITY, rampLift } from '../world/track3d.js';
 import { HAZARDS, PATCHES, hazardPose, stormAt } from '../world/hazards.js';
 import { FunSystem } from './fun.js';
+import { startWreck, stepWreck, takedownKind } from './takedown.js';
 
 export const SPEED_TO_KMH = 0.015;
 const LANES3 = [-2 / 3, 0, 2 / 3];
@@ -44,6 +45,10 @@ export function newCarState(z = 0, x = 0) {
     offroad: false,
     scraping: false,
     sliding: false,
+    // Drifting: which way (-1 / 1, 0 = not), how long, and the body's angle.
+    drift: 0,
+    driftHold: 0,
+    driftAngle: 0,
     reverseHold: 0,
     hitCooldown: 0,
     lap: 1,
@@ -77,6 +82,9 @@ export function newCarState(z = 0, x = 0) {
     route: 0,
     surface: null, // name of the patch under the wheels (ice, water, sand ...)
     hazardTime: -10,
+    // Taken down: seconds left tumbling, then seconds it can't be touched.
+    wreck: 0,
+    ghost: 0,
   };
   st.z = st.prevZ = z;
   st.x = st.prevX = x;
@@ -92,6 +100,7 @@ export class DrivingSession {
     this.trafficCount = trafficCount;
     this.seed = seed;
     this.steerSensitivity = 1;
+    this.gravityScale = 1; // special events
     this.assist = false; // Little Driver for the player
     this.roam = false; // free drive (set by the game): Little Driver lets the car leave the road
     this.surfaceGrip = track.def.env?.grip ?? 1; // < 1 on snow
@@ -126,6 +135,7 @@ export class DrivingSession {
     this.time = 0;
     this.stuck = 0;
     this.lastHonk = -10;
+    this.harm = 0; // knocks the player has taken (Survival counts them)
     this.player = newCarState();
     this.body = { p: this.player, car: this.car, carHalf: this.carHalf, isPlayer: true };
     this.racers = [];
@@ -146,6 +156,8 @@ export class DrivingSession {
         paint: i,
         ahead: 0,
         bumpTime: -10,
+        wreck: 0,
+        ghost: 0,
       });
     }
     this.events.length = 0;
@@ -186,7 +198,10 @@ export class DrivingSession {
     this.time += dt;
     this.stepBody(this.body, input, dt);
     if (this.assist) this.watchStuck(input, dt);
-    for (const r of this.racers) this.stepBody(r, r.ai ? r.ai.input(dt) : IDLE, dt);
+    for (const r of this.racers) {
+      if (r.p.wreck > 0) this.tumble(r, dt);
+      else this.stepBody(r, r.ai ? r.ai.input(dt) : IDLE, dt);
+    }
     if (this.racers.length) this.collideRacers();
     this.stepTraffic(dt);
     this.fun.step(dt);
@@ -236,6 +251,7 @@ export class DrivingSession {
     p.prevX = p.x;
     p.prevAir = p.air;
     if (p.hitCooldown > 0) p.hitCooldown -= dt;
+    if (p.ghost > 0) p.ghost -= dt;
     if (p.boostTime > 0) p.boostTime -= dt;
 
     const seg = T.segAt(p.z, p.route);
@@ -329,11 +345,21 @@ export class DrivingSession {
     }
     const grip = p.airborne ? 2 : h.grip * (p.offroad ? h.offroadGrip : 1) * surface;
     latTarget += this.windAt(p);
-    p.latVel += (latTarget - p.latVel) * (1 - Math.exp(-grip * dt));
     // Banked corners cancel part of the outward push.
     const centrifugal = p.airborne ? 0 : seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0)) * (assist ? ASSIST.centrifugal : 1);
+    if (b.isPlayer) {
+      this.steerDrift(p, seg.curve, sp, brake, dt);
+      // A drifting car follows the bend: steering in tightens it, letting go
+      // runs wide. It scrubs a little speed, less in a drift car.
+      if (p.drift) {
+        latTarget = centrifugal + p.drift * (p.steer * p.drift * 0.9 - 0.25) * h.steerSpeed * 0.6;
+        p.speed -= p.speed * (0.13 / (h.drift ?? 1)) * dt;
+      }
+    }
+    p.latVel += (latTarget - p.latVel) * (1 - Math.exp(-grip * dt));
     p.x += (p.latVel - centrifugal) * wide * dt;
     p.sliding = !p.airborne && sp > 0.5 && ((Math.abs(centrifugal) > 1.1 && Math.abs(p.steer) > 0.6) || (p.braking && sp > 0.7));
+    if (p.drift) p.sliding = true;
 
     // Guard rails and world bounds.
     p.scraping = false;
@@ -351,6 +377,38 @@ export class DrivingSession {
     if (T.routes.length) this.changeRoad(b);
 
     // --- Advance along the track ----------------------------------------
+    this.advance(b, dt);
+
+    this.updateAir(b, dt);
+    this.collideScenery(b);
+    if (T.hazards.length) this.meetHazards(b);
+  }
+
+  /**
+   * Drifts: tap the brake while steering into a bend. The slide holds as long
+   * as the bend does; steering the other way, slowing down or a straight
+   * ends it.
+   */
+  steerDrift(p, curve, sp, brake, dt) {
+    const dir = Math.sign(p.steer);
+    if (!p.drift) {
+      if (brake > 0 && !p.airborne && !p.offroad && sp > 0.5 && Math.abs(p.steer) > 0.4 && Math.abs(curve) > 0.8 && Math.sign(curve) === dir) {
+        p.drift = dir;
+        p.driftHold = 0.45;
+        this.emit({ type: 'driftStart', dir });
+      }
+    } else {
+      p.driftHold = Math.sign(curve) === p.drift && Math.abs(curve) > 0.6 ? 0.45 : p.driftHold - dt;
+      if (p.airborne || sp < 0.4 || p.driftHold <= 0 || p.steer * p.drift < -0.35) p.drift = 0;
+    }
+    p.driftAngle = approach(p.driftAngle, p.drift * (0.3 + 0.18 * Math.min(1, Math.abs(curve) / 5)), (p.drift ? 1.8 : 2.4) * dt);
+  }
+
+  /** Move a car along its road and count laps. */
+  advance(b, dt) {
+    const p = b.p;
+    const T = this.track;
+    const L = T.length;
     let z = p.z + p.speed * (p.route ? T.routeGain(p.route) : 1) * dt;
     if (p.speed > 0 && !p.timing) p.timing = true;
     if (p.timing) p.lapTime += dt;
@@ -365,10 +423,40 @@ export class DrivingSession {
     if (!p.halfway && z > L * 0.5 && z < L * 0.75) p.halfway = true;
     p.z = z;
     p.odometer += Math.abs(p.speed) * dt;
+  }
 
-    this.updateAir(b, dt);
-    this.collideScenery(b);
-    if (T.hazards.length) this.meetHazards(b);
+  /** A rival that was taken down: tumbles, then is put back on the road. */
+  tumble(b, dt) {
+    const p = b.p;
+    const T = this.track;
+    p.prevZ = p.z;
+    p.prevX = p.x;
+    p.prevAir = p.air;
+    const wide = p.route ? T.routes[p.route - 1].k : 1;
+    const seg = T.segAt(p.z, p.route);
+    const edge = seg.rail || p.route || seg.tunnel ? 1.05 - b.carHalf : 1.45;
+    const over = stepWreck(p, dt);
+    p.x = clamp(p.x + p.latVel * wide * dt, -edge * wide, edge * wide);
+    if (T.routes.length) this.changeRoad(b);
+    this.advance(b, dt);
+    p.airborne = p.air > 0;
+    p.nitro = p.super = p.braking = p.sliding = p.offroad = false;
+    if (!over) return;
+    const most = p.route ? 0.4 * wide : 0.6;
+    p.x = p.prevX = clamp(p.x, -most, most);
+    p.speed = Math.max(p.speed, b.car.handling.maxSpeed * 0.45);
+    p.nitroFuel = Math.max(p.nitroFuel, 0.5);
+  }
+
+  /** The player wrecks another car. `c` is an AI racer or a traffic car. */
+  takedown(c, how, dir, racer) {
+    const s = racer ? c.p : c;
+    startWreck(s, dir, how, this.rand);
+    if (!racer) s.speed = Math.max(s.speed, this.player.speed * 0.75);
+    s.knockTime = -10;
+    this.player.speed *= racer ? 0.98 : 0.97;
+    this.emit({ type: 'takedown', racer, how, name: c.name, id: racer ? this.racers.indexOf(c) : c.id, z: s.z, x: s.x, route: s.route || 0, bounty: !!c.bounty });
+    this.fun.onTakedown(racer, how, c);
   }
 
   /** Move a car between the main road and a shortcut when it crosses over. */
@@ -408,7 +496,7 @@ export class DrivingSession {
 
   /** Gravity share at a car: some worlds have low-gravity stretches. */
   gravityAt(p) {
-    let g = this.track.def.env?.gravity ?? 1;
+    let g = (this.track.def.env?.gravity ?? 1) * this.gravityScale;
     for (const z of this.track.zones) if (z.kind === 'lowgrav' && p.z >= z.z0 && p.z <= z.z1) g *= z.value;
     return g;
   }
@@ -446,6 +534,7 @@ export class DrivingSession {
         p.speed *= 0.45 + 0.4 * tough;
         p.latVel = side * 1.6;
       }
+      if (b.isPlayer && K.hit !== 'puff' && K.hit !== 'launch') this.harm++;
       if (b.isPlayer) this.emit({ type: 'hazard', kind: h.kind, id: h.id, hit: K.hit, strength: K.hit === 'puff' ? 0.25 : 0.8 * (1 - tough * 0.5) });
       return;
     }
@@ -543,7 +632,7 @@ export class DrivingSession {
     this.emit({ type: 'super' });
     for (const c of this.traffic) {
       const ahead = loopDelta(p.z, c.z, this.track.length);
-      if (ahead > -2000 && ahead < SHOCKWAVE_RANGE) this.knock(c, Math.sign(c.x - p.x) || 1, false);
+      if (ahead > -2000 && ahead < SHOCKWAVE_RANGE) this.knock(c, Math.sign(c.x - p.x) || 1);
     }
     for (const r of this.racers) {
       const ahead = loopDelta(p.z, r.p.z, this.track.length);
@@ -568,6 +657,7 @@ export class DrivingSession {
         const a = all[i];
         const b = all[j];
         if (a.p.route !== b.p.route || Math.abs(a.p.air - b.p.air) > 1.1) continue;
+        if (a.p.wreck > 0 || b.p.wreck > 0 || a.p.ghost > 0 || b.p.ghost > 0) continue;
         const d = loopDelta(a.p.z, b.p.z, L); // > 0: b ahead of a
         const len = (a.car.lengthWorld + b.car.lengthWorld) / 2;
         const wide = a.p.route ? this.track.routes[a.p.route - 1].k : 1;
@@ -575,13 +665,15 @@ export class DrivingSession {
         const dx = b.p.x - a.p.x;
         if (Math.abs(d) >= len || Math.abs(dx) >= wid) continue;
         const [back, front] = d > 0 ? [a, b] : [b, a];
-        // Super Nitro barges through.
-        if (back.isPlayer && back.p.superTime > 0) {
-          if (this.time - (front.p.knockTime ?? -10) > 0.5) {
-            this.shove(front, Math.sign(front.p.x - back.p.x) || 1);
-            this.fun.onKnock();
+        // The player hitting a rival hard takes it out (a is always the player).
+        if (a.isPlayer) {
+          const side = Math.sign(dx) || 1;
+          const nearRail = !!this.track.segAt(b.p.z, b.p.route).rail && Math.abs(b.p.x) > 0.5 * wide && Math.sign(b.p.x) === side;
+          const how = takedownKind(a.p, a.car.handling, b.p, b.car.handling.tough ?? 0, d > len * 0.35, side, nearRail);
+          if (how) {
+            this.takedown(b, how, side, true);
+            continue;
           }
-          continue;
         }
         // Side-by-side: push apart sideways; nose-to-tail: the one behind loses a little speed.
         const overlapX = wid - Math.abs(dx);
@@ -606,17 +698,13 @@ export class DrivingSession {
     }
   }
 
-  /** Bump a traffic car out of the way (Super Nitro); it spins and recovers. */
-  knock(c, dir, hit) {
+  /** The Super Nitro shockwave pushes a traffic car aside; it spins and recovers. */
+  knock(c, dir) {
+    if (c.wreck > 0) return;
     c.knockTime = this.time;
     c.knockDir = dir;
     c.targetX = clamp(c.x + dir * 0.75, -0.95, 0.95);
     c.laneTimer = 4;
-    if (hit) {
-      c.x = clamp(c.x + dir * 0.12, -0.95, 0.95);
-      c.speed *= 0.6;
-      this.fun.onKnock();
-    }
   }
 
   completeLap(b) {
@@ -659,6 +747,7 @@ export class DrivingSession {
       p.latVel = Math.sign(dx || 1) * 0.8;
       p.hitCooldown = 0.15;
       if (b.isPlayer) this.emit({ type: 'hit', what: s.kind, strength: impact });
+      if (b.isPlayer && impact > 0.15) this.harm++;
       return;
     }
   }
@@ -671,6 +760,20 @@ export class DrivingSession {
     const width = this.carHalf * 2 * 0.9;
     for (const c of this.traffic) {
       c.prevZ = c.z;
+      if (c.wreck > 0) {
+        const over = stepWreck(c, dt);
+        c.x = clamp(c.x + c.latVel * dt, -1.4, 1.4);
+        c.z = wrap(c.z + c.speed * dt, L);
+        // Cleared away: a new car joins far ahead.
+        if (over) {
+          c.z = c.prevZ = wrap(p.z + L * (0.35 + 0.3 * this.rand()), L);
+          c.x = c.targetX = LANES3[Math.floor(this.rand() * 3)];
+          c.speed = c.cruise;
+          c.ahead = 0;
+        }
+        continue;
+      }
+      if (c.ghost > 0) c.ghost -= dt;
       c.laneTimer -= dt;
       if (c.laneTimer <= 0) {
         c.targetX = LANES3[Math.floor(this.rand() * 3)];
@@ -688,6 +791,7 @@ export class DrivingSession {
       // Near miss: the player just overtook this car with a small gap.
       const nowAhead = d > 0 ? 1 : -1;
       if (c.ahead === 1 && nowAhead === -1 && Math.abs(d) < len * 2 && p.speed > c.speed) {
+        this.fun.stats.passed++;
         const gap = Math.abs(p.x - c.x) - width;
         if (gap >= 0 && gap < 0.16 && this.time - c.bumpTime > 1 && p.speed > this.car.handling.maxSpeed * 0.45) this.fun.onNearMiss();
       }
@@ -695,12 +799,13 @@ export class DrivingSession {
       if (p.air > 1.1 || p.route) continue;
       if (Math.abs(d) < len && Math.abs(p.x - c.x) < width) {
         c.bumpTime = this.time;
-        if (p.superTime > 0) {
-          // Super Nitro barges through: the other car is knocked aside.
-          if (this.time - (c.knockTime ?? -10) > 0.5) this.knock(c, Math.sign(c.x - p.x) || 1, true);
+        const side = Math.sign(p.x - c.x) || 1;
+        // Nitro (or a very heavy vehicle) sends it flying.
+        const how = takedownKind(p, this.car.handling, c, 0.25, d > len * 0.2, -side);
+        if (how && (how !== 'ram' || p.nitro || (this.car.handling.tough ?? 0) > 0.6)) {
+          this.takedown(c, how, -side, false);
           continue;
         }
-        const side = Math.sign(p.x - c.x) || 1;
         if (d > 0 && p.speed > c.speed) {
           const impact = (p.speed - c.speed) / this.car.handling.maxSpeed;
           c.speed += (p.speed - c.speed) * 0.4;
@@ -709,6 +814,7 @@ export class DrivingSession {
           p.latVel += side * 0.9;
           c.x -= side * 0.08;
           this.emit({ type: 'bump', strength: impact });
+          if (impact > 0.1) this.harm++;
         } else if (d < 0 && c.speed > p.speed) {
           const impact = (c.speed - p.speed) / this.car.handling.maxSpeed;
           p.speed += (c.speed - p.speed) * 0.4;

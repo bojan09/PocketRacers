@@ -4,6 +4,7 @@
 
 import { loopDelta, wrap } from '../core/util.js';
 import { ANIMALS, ANIMAL_POINTS } from '../data/animals.js';
+import { TAKEDOWN_LABEL } from './takedown.js';
 import { PROP_SIZE, PROP_POINTS } from '../data/props.js';
 
 
@@ -17,7 +18,9 @@ export const POINTS = {
   spin: [0, 400, 1000, 1800], // 360, 720, 1080
   barrel: 500,
   corkscrew: 300, // bonus for a barrel roll with a spin
-  knock: 100,
+  takedown: 400,
+  smashup: 150,
+  bounty: 1500,
   prop: PROP_POINTS,
   token: 500,
 };
@@ -28,6 +31,8 @@ export const SUPER_CHARGE = {
   corkscrew: 0.2,
   bigAir: 0.15,
   nearMiss: 0.06,
+  takedown: 0.25,
+  smashup: 0.08,
 };
 const SPIN_NAMES = ['', '360', '720', '1080'];
 // Nitro refills (fraction of a full tank) earned per trick.
@@ -39,6 +44,8 @@ export const NITRO_REFILL = {
   smash: 0.05,
   driftPerSecond: 0.08,
   boost: 0.2,
+  takedown: 0.4,
+  smashup: 0.16,
 };
 const COMBO_WINDOW = 3; // seconds to chain the next trick
 const MAX_COMBO = 5;
@@ -72,7 +79,8 @@ export class FunSystem {
     this.combo = 1;
     this.comboLeft = 0;
     this.driftTime = 0;
-    this.stats = { stars: 0, nearMiss: 0, smash: 0, props: 0, jumps: 0, bestAir: 0, tricks: 0, knocks: 0, supers: 0, tokens: 0, driftTime: 0, bestDrift: 0, bestCombo: 1 };
+    this.stats = { stars: 0, nearMiss: 0, smash: 0, props: 0, jumps: 0, bestAir: 0, tricks: 0, knocks: 0, supers: 0, tokens: 0, driftTime: 0, bestDrift: 0, bestCombo: 1, takedowns: 0, smashups: 0, passed: 0, driftPoints: 0, trickPoints: 0 };
+    this.bonus = {}; // point multipliers of a special event: {drift, trick, takedown, star}
   }
 
   /** Stars and cones come back every lap. */
@@ -105,7 +113,7 @@ export class FunSystem {
     this.combo = this.comboLeft > 0 ? Math.min(MAX_COMBO, this.combo + 1) : 1;
     this.comboLeft = COMBO_WINDOW;
     this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
-    const points = Math.round(base * this.combo);
+    const points = Math.round(base * this.combo * (this.bonus[kind] || 1));
     this.score += points;
     this.session.emit({ type: 'score', kind, points, combo: this.combo, total: this.score, label, ...extra });
     return points;
@@ -238,7 +246,7 @@ export class FunSystem {
     const t = this.driftTime;
     this.stats.driftTime += t;
     this.stats.bestDrift = Math.max(this.stats.bestDrift, t);
-    this.award('drift', POINTS.driftPerSecond * t * (this.session.car.handling.drift ?? 1), 'DRIFT', { seconds: t });
+    this.stats.driftPoints += this.award('drift', POINTS.driftPerSecond * t * (this.session.car.handling.drift ?? 1), 'DRIFT', { seconds: t });
   }
 
   /**
@@ -255,7 +263,7 @@ export class FunSystem {
     const barrel = roll > turn * 0.9;
     if (!spins && !barrel) {
       const big = airTime > 1.1;
-      this.award('jump', Math.max(POINTS.jumpMin, POINTS.jumpPerSecond * airTime), big ? 'BIG AIR' : 'JUMP', { airTime });
+      this.stats.trickPoints += this.award('jump', Math.max(POINTS.jumpMin, POINTS.jumpPerSecond * airTime), big ? 'BIG AIR' : 'JUMP', { airTime });
       if (big) this.charge(SUPER_CHARGE.bigAir);
     } else {
       this.stats.tricks++;
@@ -267,15 +275,23 @@ export class FunSystem {
         charge += SUPER_CHARGE.corkscrew;
         label = `CORKSCREW ${SPIN_NAMES[spins]}`;
       }
-      this.award('trick', points, label, { airTime, spins, barrel });
+      this.stats.trickPoints += this.award('trick', points, label, { airTime, spins, barrel });
       this.charge(charge);
     }
     this.refill(Math.max(NITRO_REFILL.jumpMin, NITRO_REFILL.jumpPerSecond * airTime) + (spins || barrel ? 0.15 : 0));
   }
 
-  onKnock() {
+  /** Another car taken down (see takedown.js). */
+  onTakedown(racer, how, c) {
     this.stats.knocks++;
-    this.award('knock', POINTS.knock, 'BUMPED');
+    if (racer) this.stats.takedowns++;
+    else this.stats.smashups++;
+    const kind = racer ? 'takedown' : 'smashup';
+    const extra = c.bounty ? POINTS.bounty : 0;
+    this.award(kind, POINTS[kind] + extra, c.bounty ? 'BOUNTY' : racer ? TAKEDOWN_LABEL[how] : 'SMASH-UP', { how });
+    c.bounty = false;
+    this.refill(NITRO_REFILL[kind]);
+    this.charge(SUPER_CHARGE[kind]);
   }
 
   onNearMiss() {

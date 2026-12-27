@@ -7,6 +7,7 @@ import { VEHICLES, VEHICLE_BY_ID, UPGRADES, UPGRADE_MAX, makeVehicle } from './v
 import { familyHandling, kinOf } from './vehicleFamilies.js';
 import { mulberry32 } from '../core/util.js';
 import { randomLook } from './looks.js';
+import { trialTimes } from './modes.js';
 
 export const EVENTS = [
   { id: 'rookie', track: 'sunny-valley', name: 'Rookie Race', mode: 'race', laps: 3, difficulty: 'easy', families: null, need: 0, loaner: 'zippy', blurb: 'Your first race. Finish in the top 3!' },
@@ -29,9 +30,13 @@ export const EVENTS = [
 export const EVENT_BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
 export const MAX_STARS = EVENTS.length * 3;
 
-// Points paid for 3, 2 and 1 stars (scaled up for later events).
+/** How far along the career an event is: drives pay and the rivals' cars. */
+export const tierOf = (event) => event.tier ?? event.need;
+
+// Credits paid for 3, 2 and 1 stars (scaled up for later events). Quick races
+// can be driven again and again, so they pay less.
 export function rewards(event) {
-  const k = 1 + event.need / 10;
+  const k = (1 + tierOf(event) / 10) * (event.quick ? 0.45 : 1);
   return [1500, 900, 500].map((v) => Math.round((v * k) / 50) * 50);
 }
 
@@ -43,6 +48,7 @@ export function allowed(event, vehicleId) {
 
 /** Which vehicle the player drives in this event. */
 export function vehicleFor(event, garage) {
+  if (event.forceLoaner) return { id: event.loaner, loaner: true };
   if (allowed(event, garage.selected)) return { id: garage.selected, loaner: false };
   const owned = VEHICLES.find((v) => garage.owns(v.id) && allowed(event, v.id));
   if (owned) return { id: owned.id, loaner: false };
@@ -63,14 +69,24 @@ export function pickOpponents(event, playerCar, count = 5, seed = 1) {
   return Array.from({ length: count }, (_, i) => {
     const { v } = pick(near);
     // Later events bring upgraded rivals, keeping pace with an upgraded player.
-    const lvl = Math.min(UPGRADE_MAX, Math.round(event.need / 4));
+    const lvl = Math.min(UPGRADE_MAX, Math.round(tierOf(event) / 4));
     const up = Object.fromEntries(UPGRADES.map((k) => [k, lvl]));
     return { car: makeVehicle(v.id, randomLook(v, rand, { calm: true }), up), name: names[i % names.length] };
   });
 }
 
-/** Stars earned: by place in races, by medal in time trials. */
+/** The world's rival, in their own car, tuned for the event. */
+export function rivalFor(event, rival) {
+  const lvl = Math.min(UPGRADE_MAX, Math.round(tierOf(event) / 5));
+  const rand = mulberry32(rival.name.length * 7919);
+  const id = rival.loan || rival.car;
+  return { car: makeVehicle(id, randomLook(VEHICLE_BY_ID[id], rand, { calm: true }), Object.fromEntries(UPGRADES.map((k) => [k, lvl]))), name: rival.name };
+}
+
+/** Stars earned: by place in races, by medal in time trials and challenges. */
 export function starsFor(event, results) {
+  if (results.challenge) return results.medal;
+  if (event.mode === 'rival') return results.place === 1 ? 3 : 0;
   if (event.mode === 'timetrial') {
     const m = medalTimes(event, results.car);
     return results.time <= m[0] ? 3 : results.time <= m[1] ? 2 : results.time <= m[2] ? 1 : 0;
@@ -80,6 +96,7 @@ export function starsFor(event, results) {
 
 /** Medal times scaled to the vehicle's pace (a truck isn't expected to beat a race car). */
 export function medalTimes(event, car) {
+  if (!event.medals) return trialTimes(event.track, event.laps, car);
   const k = Math.pow(13000 / car.handling.maxSpeed, 0.85);
   return event.medals.map((t) => Math.round(t * k));
 }

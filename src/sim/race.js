@@ -3,6 +3,7 @@
 // state and events.
 
 import { AIDriver } from './ai.js';
+import { BONUS_EVENTS } from '../data/modes.js';
 
 export const COUNTDOWN = 3; // seconds before GO
 const GRID_ROW = 1500; // sim units between grid rows
@@ -11,19 +12,24 @@ const FREEZE = { steer: 0, analog: false, throttle: 0, brake: 0, nitro: false };
 
 /**
  * @param session DrivingSession (already holding the player's car)
- * @param opts.mode 'race' | 'elimination' | 'timetrial'
+ * @param opts.mode 'race' | 'elimination' | 'timetrial' | 'rival' (challenges: see challenge.js)
  * @param opts.laps number of laps
  * @param opts.opponents [{car, name}] AI cars (ignored for time trials)
  * @param opts.difficulty 'easy' | 'normal' | 'hard'
  * @param opts.gridSlot where the player starts (0 = pole)
+ * @param opts.bonus an id from BONUS_EVENTS: a twist for this run
+ * @param opts.mods {nitro: true} endless nitro, {gravity: n} floatier jumps
  */
 export class Race {
-  constructor(session, { mode = 'race', laps = 3, opponents = [], difficulty = 'normal', gridSlot = 2 } = {}) {
+  constructor(session, { mode = 'race', laps = 3, opponents = [], difficulty = 'normal', gridSlot = 2, bonus = null, mods = null } = {}) {
     this.session = session;
     this.mode = mode;
     this.laps = laps;
     this.difficulty = difficulty;
+    this.bonus = bonus;
+    this.mods = mods || {};
     const S = session;
+    S.gravityScale = this.mods.gravity ?? 1;
     const L = S.track.length;
     const field = mode === 'timetrial' ? [] : opponents;
     const slot = Math.min(gridSlot, field.length);
@@ -38,6 +44,9 @@ export class Race {
     });
     this.entrants = [S.body, ...S.racers];
     for (const b of this.entrants) b.result = null;
+    S.fun.bonus = BONUS_EVENTS[bonus]?.bonus || {};
+    this.bountyOn = bonus === 'bounty' && S.racers.length ? S.racers[Math.floor(S.rand() * S.racers.length)] : null;
+    if (this.bountyOn) this.bountyOn.bounty = true;
     this.phase = 'countdown'; // countdown | racing | finished
     this.clock = -COUNTDOWN;
     this.lastCount = COUNTDOWN + 1;
@@ -77,6 +86,7 @@ export class Race {
         b.p.timing = false;
       }
     }
+    if (this.mods.nitro) S.player.nitroFuel = 1;
     if (this.phase === 'racing') this.update();
     else if (this.phase === 'countdown') this.sortOrder();
   }

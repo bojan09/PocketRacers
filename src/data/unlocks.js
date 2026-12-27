@@ -4,8 +4,7 @@
 
 import { TOKENS_PER_TRACK } from '../world/layoutFeatures.js';
 
-/** Championship prizes (the cups themselves are in data/championships.js). */
-export const CUP_NAMES = { pro: 'Pro Cup', elite: 'Elite Cup', endurance: 'Endurance Cup' };
+import { CUP_BY_ID } from './championships.js';
 
 /** Feats: one-off goals that each win a vehicle. `have(stats, ctx)` / `need`. */
 export const FEATS = {
@@ -42,7 +41,7 @@ export const isPrize = (v) => !!(v.unlock?.cup || v.unlock?.feat || v.unlock?.wo
 export function unlockState(v, ctx) {
   const u = v.unlock || { price: v.price };
   const goal = (icon, text, have, need) => ({ ok: have >= need, prize: true, price: 0, icon, text, have: Math.min(have, need), need });
-  if (u.cup) return goal('trophy', `Win gold in the ${CUP_NAMES[u.cup]}`, ctx.player.cups[u.cup] || 0, 3);
+  if (u.cup) return goal('trophy', `Win gold in the ${CUP_BY_ID[u.cup].name}`, ctx.player.cups[u.cup] || 0, 3);
   if (u.feat) {
     const f = FEATS[u.feat];
     return goal('medal', f.text, f.have(ctx.player.stats, ctx), f.need);

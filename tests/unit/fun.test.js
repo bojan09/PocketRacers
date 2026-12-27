@@ -195,7 +195,7 @@ test('super nitro: ready when charged, faster than nitro, barges through traffic
     s.player.x = 0;
     if (s.player.speed > 9000) minSpeed = Math.min(minSpeed, s.player.speed);
   }
-  assert.ok(scores(s, 'knock').length >= 1, 'bumped a car');
+  assert.ok(scores(s, 'smashup').length >= 1, 'smashed a car out of the way');
   assert.ok(s.player.speed > n.player.speed, `${s.player.speed} > ${n.player.speed}`);
   assert.equal(s.player.nitroFuel, fuelBefore, 'super nitro is free');
   run(s, 2, input({ nitro: false }));
