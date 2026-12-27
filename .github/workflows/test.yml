@@ -28,7 +28,7 @@ jobs:
       matrix:
         include:
           - { script: smoke, sections: 'landscape,desktop,portrait,tilt' }
-          - { script: smoke, sections: 'players,assist,badges,offline' }
+          - { script: smoke, sections: 'players,assist,badges,offline,update' }
           - { script: smoke, sections: 'garage,races' }
           - { script: smoke, sections: 'maps,perf' }
           - { script: smoke, sections: 'firstrun,backup,season,stamps' }

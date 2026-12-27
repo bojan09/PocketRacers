@@ -5,6 +5,7 @@
 //   node tests/e2e/smoke.mjs [screenshotDir]     (E2E=garage,maps runs only those sections)
 
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { EVENTS } from '../../src/data/events.js';
 import { ALL_EVENTS } from '../../src/core/career.js';
 import { base, browser, check, finish, open, results, rewards, section, shots } from './harness.mjs';
@@ -929,6 +930,68 @@ if (section('offline')) {
   });
   await check('no console errors (offline)', async () => assert.deepEqual(errors, []));
   await context.close();
+}
+
+if (section('update')) {
+  // A server whose service worker changes when we say so: a new release.
+  let release = '';
+  const front = http.createServer(async (req, res) => {
+    const from = await fetch(new URL(req.url, base));
+    let body = Buffer.from(await from.arrayBuffer());
+    if (release && req.url.startsWith('/sw.js')) body = body.toString().replace(/VERSION = '\w+'/, `VERSION = '${release}'`);
+    res.writeHead(from.status, { 'Content-Type': from.headers.get('content-type') || 'text/plain', 'Cache-Control': 'no-cache' }).end(body);
+  });
+  await new Promise((ready) => front.listen(0, ready));
+  const { context, page, errors } = await open({ width: 844, height: 390 });
+  const url = `http://localhost:${front.address().port}/?sw`;
+  const shell = (name) => page.waitForFunction((n) => caches.keys().then((all) => all.some((k) => k.startsWith('pocketracers-shell-') && k.endsWith(n))), name, { timeout: 25000 });
+  /** Marks the page, so a reload shows. */
+  const mark = () => page.evaluate(() => (window.marked = true));
+  const reloaded = () => page.waitForFunction(() => !window.marked && window.__pocketRacers, null, { timeout: 25000 });
+  // A slow device, always busy drawing. Browsers look for a new version by
+  // themselves only in a quiet moment, and here there is none.
+  await page.addInitScript(() => {
+    const burn = () => {
+      for (const end = performance.now() + 60; performance.now() < end; );
+      requestAnimationFrame(burn);
+    };
+    burn();
+  });
+  await page.goto(url);
+  await page.waitForFunction(() => window.__pocketRacers && navigator.serviceWorker.controller, null, { timeout: 20000 });
+
+  await check('an installed game finds a new version by itself, and starts it', async () => {
+    release = 'second';
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    await mark();
+    await shell('second');
+    await reloaded();
+    assert.equal((await state(page)).mode, 'title');
+  });
+  await check('a new version waits for the end of the drive', async () => {
+    release = 'third';
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    await mark();
+    await drive(page);
+    await shell('third');
+    await page.waitForTimeout(500);
+    assert.ok(await page.evaluate(() => window.marked), 'the drive was cut off');
+  });
+  await check('and also starts while the game asks who is playing', async () => {
+    release = 'fourth';
+    await page.evaluate(() => localStorage.setItem('pocketracers.profiles', JSON.stringify({ v: 1, list: ['fox', 'panda'], current: 'fox' })));
+    await page.goto(url);
+    await page.waitForFunction(() => window.__pocketRacers?.mode === 'profiles');
+    await mark();
+    await shell('fourth');
+    await reloaded();
+  });
+  await check('no console errors (update)', async () => assert.deepEqual(errors, []));
+  await context.close();
+  front.closeAllConnections();
+  front.close();
 }
 
 // ----------------------------------------------------------- performance

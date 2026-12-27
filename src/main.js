@@ -1703,7 +1703,8 @@ const SLEEP_YAW = Math.PI + 0.55; // the car faces us, half turned
 
 // Offline play: the service worker caches the whole game. Skipped on the
 // local dev server (add ?sw to test it there). When an update has been
-// installed, it is picked up on the next visit to the title screen.
+// installed, it is picked up on the title screen or the player picker, or on
+// the next visit to the title screen.
 let updateReady = false;
 const params = new URLSearchParams(location.search);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || params.has('sw'))) {
@@ -1711,9 +1712,23 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || params.ha
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return; // first install, nothing changed
     updateReady = true;
-    if (mode === 'title') toTitle();
+    if (mode === 'title' || mode === 'profiles') toTitle();
   });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Browsers look for a new version by themselves only in a quiet moment, and
+  // a slow device that is always busy drawing never has one. So the game asks:
+  // soon after it starts, and when it is opened again an hour or more later.
+  let looked = 0;
+  const lookForUpdate = async () => {
+    looked = Date.now();
+    const installed = await navigator.serviceWorker.getRegistration();
+    await installed?.update();
+  };
+  const look = () => lookForUpdate().catch(() => {}); // offline: next time
+  navigator.serviceWorker
+    .register('sw.js')
+    .then(() => hadController && setTimeout(look, 3000))
+    .catch(() => {});
+  document.addEventListener('visibilitychange', () => !document.hidden && Date.now() - looked > 3600e3 && look());
 }
 
 $('game').addEventListener('webglcontextlost', () => blackbox.error('Graphics context lost', `${trackKey || 'open world'}, ${appliedQuality}`));
