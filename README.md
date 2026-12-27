@@ -29,7 +29,17 @@ services, no ads, no purchases.
   need no server. Rules and dates: `src/data/seasons.js`.
 - **Garage**: 41 rims, 16 tyres, 9 paint finishes (and gold), 45 patterns, 73 stickers
   (plus two patterns and four stickers won in seasonal events), bolt-on parts, a random-look button, favourites, filters and comparison.
-- **Little Driver**: driving help for small children, chosen per player.
+- **Little Driver**: driving help for small children, chosen per player. It
+  also brings:
+  - **Picture screens**: big pictures instead of words, and a voice that says
+    what matters (computer generated, see [docs/VOICE.md](docs/VOICE.md)).
+  - **Rescue**: fire engine, ambulance, police car, tow truck and digger, each
+    with a siren or beacon and three small jobs that always end well.
+  - **Mud and car wash**: vehicles get dirty while driving; a finger rubs them
+    clean on a turntable.
+  - **Bedtime**: after an hour of play in a day the sky darkens, and after one
+    last drive the car sleeps until 5 in the morning. A grown-up can wake it,
+    or choose 30 minutes, 2 hours or no limit in the settings.
 - **Backup**: every player's progress as a file or a code, restored on any
   device. Saves live in the browser only, and Safari can clear them after about
   a week without a visit unless the game is on the home screen.
@@ -61,11 +71,12 @@ a unit test and CI fail when it is stale.
 ```sh
 npm test               # unit tests (Node's built-in runner)
 npm run test:e2e       # controls, menus, garage, offline start in headless Chromium
+npm run test:little     # picture screens, rescue, car wash and bedtime
 npm run test:content   # every world, layout, mode and vehicle, saves, full offline play
 ```
 
 The browser tests need Playwright (installed globally or with
-`npm install --no-save playwright`). Both take a list of sections, so parts
+`npm install --no-save playwright`). All take a list of sections, so parts
 can run side by side: `E2E=worlds-a,saves npm run test:content`. GitHub
 Actions runs everything on each push.
 

@@ -164,6 +164,18 @@ All modelled in Blender; all names are invented.
 | 99 | Frankfurter | uncommon | 4,700 credits, level 4 |
 | 100 | Teapot Tempest | epic | Regular: finish 20 daily challenges |
 
+## Rescue vehicles
+
+| Vehicle | Job |
+|---|---|
+| Fire Hero | Puts out fires with water |
+| Doctor Dash | Brings plasters to animals |
+| Captain Beep | Catches cars that race away |
+| Hooky | Tows cars that broke down |
+| Big Scoop | Clears rocks off the road |
+
+All five are free. Jobs, places and names: `src/data/rescue.js`.
+
 ## The 10 new worlds
 
 | World | Opens at level | Layouts | Events | Reward for all tokens |

@@ -98,12 +98,16 @@ Found and fixed while building and testing:
 - [x] Backup and restore as a file or a code, with undo
 - [x] Seasonal events by calendar date: Fright Nights, Winter Lights
 - [x] Three stamps per vehicle, then gold paint; sized for small children
+- [x] For children who can't read: picture screens and a voice
+- [x] Rescue vehicles with sirens and small jobs (4 new, the fire engine is free)
+- [x] Mud and a car wash
+- [x] Bedtime after an hour of play a day; grown-ups set the time
 
 ## Verification
 
 Headless Chromium with software rendering, in this repository's tests:
 
-- Unit tests: 262 of 262 pass.
+- Unit tests: 298 of 298 pass.
 - Every world: six events listed, all three layouts raced with five rivals.
 - All ten modes, a full championship and Free Roam played to their results.
 - All 175 vehicles loaded, selected, drawn and driven.
@@ -127,7 +131,7 @@ compare versions; they do not predict the frame rate of a phone.
 | Simulation per frame (ms) | 0.6 | 0.55 | 0.7 | 0.5 | 0.95 | 0.88 |
 
 First visit, before the offline cache fills: 2.8 MB uncompressed (1.2 MB of
-code, 1.4 MB for the pack of all rims) against 0.7 MB before. World and
+code, 1.4 MB for the pack of all rims; the voice adds 0.8 MB) against 0.7 MB before. World and
 vehicle packs load only when used.
 
 ## Known limits
