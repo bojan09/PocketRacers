@@ -41,6 +41,8 @@ import { Ghosts } from './core/ghosts.js';
 import { Campaign, quickEvent } from './core/campaign.js';
 import { ResultsScreen, RewardScreen } from './ui/raceScreens.js';
 import { KidHome, KidResults, RescueScreen } from './ui/kidScreens.js';
+import { WashScreen } from './ui/washScreen.js';
+import { carPic } from './ui/parts.js';
 import { CHAT, NOW, wordFor } from './audio/voice.js';
 import { narrate } from './audio/narrator.js';
 import { WorldsScreen, EventsScreen, CLASSIC } from './ui/worldsScreen.js';
@@ -230,6 +232,7 @@ function applyPlayer() {
   session.assist = little;
   if (free) free.assist = little;
   kid = little && settings.pictures && profiles.list.length > 0;
+  showMud(car.id);
   document.body.classList.toggle('kid', kid);
   hud.kid = garageScreen.kid = rewardScreen.kid = kid;
   audio.voice.on = little && settings.soundOn && settings.voiceVolume > 0;
@@ -474,9 +477,32 @@ function useVehicle(id, reset = true) {
   session.setCar(car, reset);
   free?.setCar(car);
   renderer.setVehicle(car);
+  showMud(id);
   audio.setEngine(car.engine, car.id);
   loadingScreen.car = id;
   controlsEl.style.setProperty('--nitro', carColour());
+}
+
+// Little Drivers' cars get dirty, by the kilometre and faster beside the
+// road, until somebody washes them.
+const MUD_PER_KM = 7;
+const MUD_OFFROAD = 1.6; // a second
+const MUD_BY = { smash: 1, prop: 1, jump: 2, trick: 2 };
+const DIRTY = 55; // the home screen asks for a wash
+/** Put the mud of vehicle `id` on the one in the picture. */
+function showMud(id) {
+  renderer.mudLevel = kid ? (player.mud[id] || 0) / 100 : 0;
+  if (renderer.mudLevel > 0) renderer.startWash();
+}
+let soil = 0;
+/** Driving on: `n` percent dirtier. */
+function dirty(n) {
+  if (!kid || !garage.owns(car.id)) return;
+  soil += n;
+  if (soil < 0.5) return;
+  player.setMud(car.id, (player.mud[car.id] || 0) + soil);
+  soil = 0;
+  renderer.mudLevel = player.mud[car.id] / 100;
 }
 
 const loadingScreen = new LoadingScreen();
@@ -499,7 +525,10 @@ const garageScreen = new GarageScreen({
   unlockCtx: () => campaign.ctx(),
   click,
   sound,
-  onPreview: (id) => renderer.setVehicle(makeVehicle(id, garage.custom(id), garage.upgrades(id))),
+  onPreview: (id) => {
+    renderer.setVehicle(makeVehicle(id, garage.custom(id), garage.upgrades(id)));
+    showMud(id);
+  },
   onLook: (v) => audio.voice.speak(wordFor(v), NOW),
   onUnlock: () => {
     hud.toast('Unlocked');
@@ -1011,9 +1040,55 @@ const kidHome = new KidHome({
       audio.voice.say('explore');
     }, true),
     rescue: opener(openRescue, true),
+    wash: opener(() => {
+      toWash(garage.selected);
+      go('wash');
+    }, true),
     cars: opener(openGarage),
   },
 });
+let washing = ''; // the vehicle in the car wash
+const washScreen = new WashScreen({
+  renderer,
+  audio,
+  level: () => (player.mud[washing] || 0) / 100,
+  onStart: () => {
+    audio.voice.say('wash', NOW);
+    audio.voice.say('rub');
+  },
+  onRub: () => audio.voice.say('rub', CHAT),
+  onClean: () => {
+    player.setMud(washing, 0);
+    campaign.grant({ credits: 50 });
+    saveAll();
+    audio.ui('win');
+    audio.voice.say('clean', NOW);
+    $('wash-next').replaceChildren(carPic(nextToWash()));
+  },
+  onNext: () => {
+    sound('open');
+    toWash(nextToWash());
+    washScreen.start();
+  },
+  onLeave: (left) => {
+    sound('back');
+    if (left < 1 && player.mud[washing]) player.setMud(washing, player.mud[washing] * left);
+    useVehicle(garage.selected);
+    toTitle();
+  },
+});
+/** Roll a vehicle onto the turntable of the car wash. */
+function toWash(id) {
+  washing = id;
+  renderer.setVehicle(makeVehicle(id, garage.custom(id), garage.upgrades(id)));
+}
+/** The dirtiest of the others, or simply the next one in the garage. */
+function nextToWash() {
+  const { owned } = garage.state;
+  const others = owned.filter((id) => id !== washing);
+  const worst = others.sort((a, b) => (player.mud[b] || 0) - (player.mud[a] || 0))[0];
+  return player.mud[worst] ? worst : owned[(owned.indexOf(washing) + 1) % owned.length];
+}
 function openRescue() {
   go('rescue');
   audio.voice.say('help');
@@ -1031,7 +1106,7 @@ const titleScreen = {
   open() {
     if (kid) {
       const on = nextInSeason() && seasonAt(daily.now());
-      kidHome.open({ profile: profiles.current, car: garage.selected, season: on?.season });
+      kidHome.open({ profile: profiles.current, season: on?.season, dirty: player.mud[garage.selected] >= DIRTY });
       return;
     }
     $('screen-title').hidden = false;
@@ -1071,6 +1146,7 @@ const menus = {
   profiles: profilesScreen,
   maps: mapsScreen,
   rescue: rescueScreen,
+  wash: washScreen,
   garage: garageScreen,
   worlds: worldsScreen,
   today: todayScreen,
@@ -1090,7 +1166,7 @@ const menus = {
 /** Garage-derived badge stats (cars owned, upgrades, style). */
 function syncGarageStats() {
   const g = garage.state;
-  achievements.max('owned', g.owned.length);
+  achievements.max('owned', g.owned.filter((id) => !RESCUER_BY_ID[id]).length); // those come with the game
   achievements.max('level', player.level);
   let bought = 0;
   let top = 0;
@@ -1176,6 +1252,7 @@ function trackEvent(e) {
       return;
   }
   const A = achievements;
+  if (MUD_BY[e.kind]) dirty(MUD_BY[e.kind]);
   switch (e.kind) {
     case 'trick':
       tally('tricks');
@@ -1418,7 +1495,9 @@ const loop = new GameLoop({
       }
     } else session.step(dt, input.read());
     km += (Math.abs(active().player.speed) * SPEED_TO_KMH * dt) / 3600;
+    if (active().player.offroad) dirty(MUD_OFFROAD * dt);
     if (km >= 0.1) {
+      dirty(km * MUD_PER_KM);
       if (!(race instanceof Lesson)) tally('km', km);
       if (roam) roam.km += km;
       km = 0;
@@ -1429,6 +1508,11 @@ const loop = new GameLoop({
     if (mode === 'garage') {
       garageScreen.tick(realDt);
       renderer.renderGarage(realDt, garageScreen.yaw, garageScreen.view());
+      return;
+    }
+    if (mode === 'wash') {
+      washScreen.tick(realDt);
+      renderer.renderGarage(realDt, washScreen.yaw, { shiftY: -0.03 });
       return;
     }
     if (mode === 'title' || mode === 'profiles') {

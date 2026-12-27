@@ -21,8 +21,8 @@ export class KidHome {
     for (const k of ['play', 'who', 'grownup']) $(`kid-${k}`).addEventListener('click', () => go[k]());
   }
 
-  /** @param o {profile, car, season: {icon, colour} or null} */
-  open({ profile, car, season }) {
+  /** @param o {profile, season: {icon, colour} or null, dirty: the vehicle could do with a wash} */
+  open({ profile, season, dirty }) {
     const a = AVATARS[profile];
     $('kid-who').textContent = a.icon;
     $('kid-who').style.setProperty('--c', a.color);
@@ -38,6 +38,7 @@ export class KidHome {
         button('wash', 'Car wash', '#1c9cea', el('span', { class: 'kid-ico', html: icon('bubbles') })),
       ].filter(Boolean),
     );
+    this.root.querySelector('.kid-btn.wash')?.classList.toggle('dirty', dirty);
     this.root.hidden = false;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.onNudge(), NUDGE);

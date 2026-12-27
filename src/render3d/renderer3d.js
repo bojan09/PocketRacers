@@ -42,6 +42,7 @@ import { kitPart } from '../data/looks.js';
 import { ModelStore } from './modelStore.js';
 import { windmillSails, starModel, MODEL_BUILDERS } from './models.js';
 import { MeshBuilder } from '../gl/meshBuilder.js';
+import { MudMap, SIZE as MUD_SIZE, hitShape } from './mud.js';
 import { RescueScene } from './rescueScene.js';
 import { ANIMAL_MODELS } from './animals.js';
 import { ANIMALS } from '../data/animals.js';
@@ -66,6 +67,9 @@ const GOLD = [1, 0.82, 0.25];
 const BLACK = [0, 0, 0];
 const CREAM = [1, 1, 0.94];
 const NO_WRAP = [0, 1, 1, 1];
+const CLEAN = [0, 0, 0];
+/** Where to look for the vehicle around a finger, in shares of the picture. */
+const NEARBY = [[0, 0], [0, 0.05], [0, -0.05], [0.03, 0], [-0.03, 0], [0, 0.1], [0, -0.1], [0.06, 0], [-0.06, 0]];
 const SIREN_OFF = [0.35, 0.35];
 const RED = [1, 0.12, 0.14];
 const BLUE = [0.12, 0.38, 1];
@@ -380,6 +384,7 @@ export class Renderer3D {
       if (def.glb) return buildFleetCar(def, this.models.peek(def.glb), w, parts);
       return buildOriginalCar(def, w, parts);
     };
+    m.own = big;
     this.fillVehicle(m, build(wheels));
     if (def.wrap) m.wrap = this.paintWrap(def.wrap, big);
     const waits = [];
@@ -432,6 +437,7 @@ export class Renderer3D {
       return mesh;
     };
     m.body = up(cpu.body, cpu.bounds);
+    if (m.own) m.shape = cpu.body; // for the car wash
     m.bodyFar = up(cpu.bodyFar, cpu.bounds) || m.body;
     m.brake = up(cpu.brake, cpu.bounds);
     m.extras = up(cpu.extras, cpu.bounds);
@@ -713,6 +719,62 @@ export class Renderer3D {
     if (r() < dt * 26) P.spawn('smoke', f.pos[0], f.pos[1] + 0.8, f.pos[2], f.T[0] * v * 0.4, 1.4 + r(), f.T[2] * v * 0.4, 0.6 + r() * 0.5, 1);
     if (s.air < 0.15 && v > 4) {
       for (let k = r() * dt * 90; k > 0.35; k--) P.spawn('spark', f.pos[0] + (r() - 0.5) * 1.6, f.pos[1] + 0.15, f.pos[2] + (r() - 0.5) * 1.6, f.T[0] * v * 0.7 + (r() - 0.5) * 5, 1 + r() * 3, f.T[2] * v * 0.7 + (r() - 0.5) * 5, 0.07, 0.35);
+    }
+  }
+
+  /** Get the vehicle on the turntable ready to be washed. */
+  startWash() {
+    this.mud ||= new MudMap();
+    this.mud.reset();
+    this.mudLeft = 1;
+    this.washing = null;
+  }
+
+  /**
+   * Rub the vehicle on the turntable at a point of the picture (0..1).
+   * @returns {[x, y, z]|null} the place in the world, or null beside the vehicle
+   */
+  rub(sx, sy) {
+    const M = this.player;
+    if (!M.shape || !this.mud) return null;
+    const box = M.anchors.mudBox;
+    if (this.washing !== M.shape) {
+      this.washing = M.shape;
+      this.mud.setBody(M.shape, [...box, M.anchors.ride]);
+    }
+    const V = this.view;
+    const body = this.carDraws[0].body;
+    const local = (v, w) => [0, 1, 2].map((i) => body[i * 4] * (v[0] - w * body[12]) + body[i * 4 + 1] * (v[1] - w * body[13]) + body[i * 4 + 2] * (v[2] - w * body[14]));
+    const eye = local(this.eye, 1);
+    // A little off the vehicle still counts: small fingers, big gestures.
+    for (const [ox, oy] of NEARBY) {
+      const x = ((sx + ox) * 2 - 1 + this.proj[8]) / this.proj[0];
+      const y = (1 - (sy + oy) * 2 + this.proj[9]) / this.proj[5];
+      const d = local([0, 1, 2].map((i) => V[i * 4] * x + V[i * 4 + 1] * y - V[i * 4 + 2]), 0);
+      const p = hitShape(M.shape, eye, d);
+      if (!p) continue;
+      this.mud.rub(p, Math.max(0.36, box[1] * 0.105));
+      return transformPoint([0, 0, 0], body, p);
+    }
+    return null;
+  }
+
+  /** Bubbles where the sponge is. */
+  foam(at, dt) {
+    for (let k = this.rand() * dt * 160; k > 0.4; k--) {
+      const j = () => (this.rand() - 0.5) * 0.55;
+      this.particles.spawn('foam', at[0] + j(), at[1] + j() * 0.7, at[2] + j(), j() * 1.5, 0.7 + j(), j() * 1.5, 0.05 + this.rand() * 0.09, 0.5 + this.rand() * 0.8, 0.02, this.rand() < 0.3 ? [0.78, 0.93, 1] : null);
+    }
+  }
+
+  /** Water from above, at `k` (0 nose .. 1 tail) of the vehicle on the turntable. */
+  shower(k, dt) {
+    const A = this.player.anchors;
+    const [front, length, height, half] = A.mudBox;
+    for (let n = dt * 260 + this.rand(); n > 1; n--) {
+      const p = transformPoint(this.p3, this.carDraws[0].body, [(this.rand() - 0.5) * 2.2 * half, height + 0.9 + this.rand() * 0.3, front + length * Math.min(1, k + (this.rand() - 0.5) * 0.12)]);
+      this.particles.spawn('splash', p[0], p[1], p[2], (this.rand() - 0.5) * 0.6, -3 - this.rand() * 2, (this.rand() - 0.5) * 0.6, 0.06 + this.rand() * 0.07, 0.5, 0.1, [0.75, 0.9, 1]);
+      if (this.rand() < 0.25) this.particles.spawn('sparkle', p[0], p[1] - 0.8 - this.rand() * height, p[2], 0, 0.6, 0, 0.1, 0.8, 0, [1, 1, 1]);
     }
   }
 
@@ -1343,8 +1405,40 @@ export class Renderer3D {
     gl.bindTexture(gl.TEXTURE_2D, this.detailTex);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, sm ? sm.tex : this.detailTex);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.mudTexture() || this.detailTex);
     gl.activeTexture(gl.TEXTURE0);
     this.useLit(this.lit);
+  }
+
+  /** The player's mud as a texture (bound to the active unit), or null while clean. */
+  mudTexture() {
+    if (!(this.mudLevel > 0)) return null;
+    const gl = this.gl;
+    this.mud ||= new MudMap();
+    if (!this.mudTex) {
+      this.mudTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.mudTex);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    }
+    if (this.mud.dirty) {
+      gl.bindTexture(gl.TEXTURE_2D, this.mudTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, MUD_SIZE, MUD_SIZE, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, this.mud.data);
+      this.mud.dirty = false;
+    }
+    return this.mudTex;
+  }
+
+  /** Mud on a vehicle: only the player's own (and its trailer) ever has any. */
+  mudOf(M) {
+    if (!(this.mudLevel > 0)) return CLEAN;
+    const u = (this.mudU ||= [0, 0, 0]);
+    if (M !== this.player && M !== this.player.trailer) return CLEAN;
+    // A trailer can't be reached: it gets clean along with the rest.
+    u[0] = M === this.player ? this.mudLevel : this.mudLevel * (this.mudLeft ?? 1);
+    u[1] = 1;
+    u[2] = M === this.player ? 1 : 0;
+    return u;
   }
 
   /** Distances (m) over which things fade into the haze. */
@@ -1399,6 +1493,7 @@ export class Renderer3D {
     gl.uniform1f(U.uShadowSoft, this.quality.shadowSoft || 0);
     gl.uniform1i(U.uDetail, 1);
     gl.uniform1i(U.uShadowMap, 2);
+    if (U.uMudMap) gl.uniform1i(U.uMudMap, 3);
     if (U.uWind) {
       const w = pal.wind || CALM;
       gl.uniform4f(U.uWind, w[0], w[1], w[2], this.time);
@@ -1979,15 +2074,18 @@ export class Renderer3D {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, wrapped ? M.wrap : this.detailTex);
     gl.uniform1i(U.uWrap, 0);
-    gl.uniform4fv(U.uWrapBox, wrapped ? A.wrapBox : NO_WRAP);
+    gl.uniform4fv(U.uWrapBox, wrapped ? A.wrapBox : A.mudBox || NO_WRAP);
     gl.uniform2f(U.uWrapOn, wrapped ? 1 : 0, A.ride);
     gl.uniform4fv(U.uFinish, A.finish);
     gl.uniform3fv(U.uNeon, this.neonNow(A) || BLACK);
     gl.uniform2fv(U.uSiren, M.siren ? this.sirenNow() : SIREN_OFF);
+    const mud = this.mudOf(M);
+    gl.uniform3fv(U.uMud, mud);
     this.drawLit(d.far ? M.bodyFar : M.body, d.body);
     if (M.extras) this.drawLit(M.extras, d.body);
     if (d.brake && M.brake) this.drawLit(M.brake, d.body);
     gl.uniform2f(U.uWrapOn, 0, 0);
+    if (mud[0] > 0) gl.uniform3f(U.uMud, mud[0] * (this.mudLeft ?? 1), 0, 0); // a thin film
     if (M.arm) this.drawLit(M.arm, this.armMatrix(d));
     const w = this.wheelM;
     for (let i = 0; i < A.wheels.length; i++) {

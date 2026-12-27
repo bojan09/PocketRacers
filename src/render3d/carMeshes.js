@@ -141,6 +141,7 @@ function fleetAnchors(def) {
     bike: !!m.bike,
     hover: m.hover || 0,
     halfWidth: m.half,
+    mudBox: [m.front, m.rear - m.front, m.height, m.half],
     length: m.rear - m.front,
     height: m.height + ride,
     ...glowAnchors(def, m.hover ? def.paint.glow : null),
@@ -271,7 +272,7 @@ export function buildOriginalCar(def, wheels, parts = null) {
     kinds = [{ near: w, far: w, radius: model.wheels.radius }];
     use = list.map(() => 0);
   }
-  const anchors = { ...a, wheelR: list.map((q) => q.r), steer: a.steer.map((s) => (s ? 1 : 0)), hover: 0, ...glowAnchors(def) };
+  const anchors = { ...a, wheelR: list.map((q) => q.r), steer: a.steer.map((s) => (s ? 1 : 0)), hover: 0, mudBox: [a.frontZ, a.rearZ - a.frontZ, a.height - (paint.ride || 0), a.halfWidth], ...glowAnchors(def) };
   const b = built.body.bounds();
   const arm = built.arm && pack(built.arm);
   if (arm) dressOriginal(arm.vertices);

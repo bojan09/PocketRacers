@@ -246,7 +246,8 @@ if (section('firstrun')) {
     const context = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, ...reduced });
     await context.addInitScript((g) => {
       if (localStorage.length) return;
-      localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: g } }));
+      // The screens with words; little.mjs starts afresh with the pictures.
+      localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: g, pictures: false } }));
     }, graphics);
     const page = await context.newPage();
     const errors = [];
@@ -460,6 +461,7 @@ if (section('backup')) {
 
   // Another device, where somebody new just started.
   const two = await browser.newContext({ viewport: { width: 667, height: 375 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  await two.addInitScript(() => localStorage.length || localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: 'low', pictures: false } })));
   const p2 = await two.newPage();
   const errors2 = [];
   p2.on('pageerror', (e) => errors2.push(e.message));
@@ -749,7 +751,7 @@ if (section('players')) {
   await context.addInitScript(() => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: 'low' } }));
+    localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: 'low', pictures: false } }));
     localStorage.setItem('pocketracers.progress', JSON.stringify({ v: 1, points: 5000 }));
   });
   const page = await context.newPage();
@@ -947,7 +949,7 @@ if (section('garage')) {
   await check('arrows and cards preview other vehicles', async () => {
     await page.click('#garage-next');
     assert.notEqual(await page.textContent('#garage-name'), 'Zippy GT');
-    assert.equal(await page.textContent('#garage-name'), await page.textContent('.car-card:nth-child(2) b'));
+    assert.equal(await page.textContent('#garage-name'), await page.textContent('.car-card[data-id=zippy] + .car-card b'));
     await page.click('.car-card:has-text("Trailhound")');
     assert.equal(await page.textContent('#garage-name'), 'Trailhound');
     assert.match(await page.textContent('#garage-action'), /Unlock/);

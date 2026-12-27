@@ -604,6 +604,33 @@ export class GameAudio {
     this.sirenEnd = t;
   }
 
+  /** Mud lands on a car. */
+  splat() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.thump(0.8);
+    this.whoosh(700, 240, 0.35, 0.5);
+    setTimeout(() => this.whoosh(500, 200, 0.25, 0.35), 130);
+  }
+
+  /** A wet sponge: called as often as one likes, sounds a few times a second. */
+  rub() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    if (t < (this.rubbedAt || 0)) return;
+    this.rubbedAt = t + 0.13;
+    this.rubs = (this.rubs || 0) + 1;
+    this.whoosh(this.rubs % 2 ? 1500 : 2100, this.rubs % 2 ? 2300 : 1300, 0.16, 0.16);
+    // Now and then the paint squeaks.
+    if (this.rubs % 9 === 0) this.blip(1250, 1 + (this.rubs % 5));
+  }
+
+  /** Water over the whole car. */
+  rinse() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.whoosh(3200, 1700, 1.2, 0.4);
+    setTimeout(() => this.whoosh(2600, 1500, 0.7, 0.3), 350);
+  }
+
   /** Something done at a rescue: water, a hug, the winch, the bucket. */
   job(e) {
     const step = Math.round((1 - (e.left ?? 1)) * 8);

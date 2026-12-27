@@ -179,6 +179,106 @@
   left: max(20px, var(--safe-l));
   top: calc(var(--safe-t) + 14px);
 }
+
+/* --- car wash ----------------------------------------------------------- */
+
+.wash-stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.wash-sponge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 104px;
+  height: 76px;
+  border-radius: 20px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 24% 30%, #d99a00 0 5px, transparent 6px),
+    radial-gradient(circle at 62% 22%, #d99a00 0 4px, transparent 5px),
+    radial-gradient(circle at 80% 58%, #d99a00 0 6px, transparent 7px),
+    radial-gradient(circle at 42% 66%, #d99a00 0 4px, transparent 5px),
+    linear-gradient(#ffd84d 0 72%, #3fbf6b 72%);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+.wash-sponge[hidden] {
+  display: none;
+}
+.screen-wash .kid-small {
+  position: absolute;
+  left: max(20px, var(--safe-l));
+  top: calc(var(--safe-t) + 14px);
+}
+.screen-wash.clean .kid-small {
+  width: min(24vh, 100px);
+  height: min(24vh, 100px);
+  font-size: min(10vh, 42px);
+}
+.screen.screen-wash .kid-play {
+  --p: min(34vh, 22vw, 190px);
+  position: absolute;
+  right: max(4vw, var(--safe-r));
+  bottom: calc(var(--safe-b) + 6vh);
+}
+.screen-wash .kid-play .car-pic {
+  width: 96%;
+}
+.screen.screen-wash .kid-play[hidden] {
+  display: none;
+}
+.wash-meter {
+  --k: 0;
+  position: absolute;
+  left: 50%;
+  top: calc(var(--safe-t) + 20px);
+  width: min(44vw, 420px);
+  height: 30px;
+  transform: translateX(-50%);
+  border-radius: 15px;
+  border: 3px solid #fff;
+  background: #6b4423;
+  pointer-events: none;
+}
+.wash-meter span {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: linear-gradient(#8be4ff, #1c9cea);
+  clip-path: inset(0 calc((1 - var(--k)) * 100%) 0 0);
+  transition: clip-path 0.2s ease-out;
+}
+.wash-meter .ico {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--k) * 100%);
+  top: 50%;
+  font-size: 34px;
+  color: #fff;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  transition: left 0.2s ease-out;
+}
+/* The home button asks for a wash when the vehicle is dirty. */
+.kid-btn.dirty {
+  animation: kid-dirty 1.6s ease-in-out infinite;
+}
+@keyframes kid-dirty {
+  0%,
+  70%,
+  100% {
+    rotate: 0deg;
+  }
+  78%,
+  92% {
+    rotate: -9deg;
+  }
+  85% {
+    rotate: 9deg;
+  }
+}
+
 /* The jobs of a rescue, and the button that does the work. */
 .hud-jobs {
   position: absolute;
@@ -597,7 +697,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .kid-play::after,
-  .kid-hero .avatar {
+  .kid-hero .avatar,
+  .kid-btn.dirty {
     animation: none;
   }
 }

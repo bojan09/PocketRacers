@@ -270,6 +270,8 @@ uniform vec2 uWrapOn; // wrap present, ride height
 uniform vec4 uFinish; // gloss, metal, colour shift, inner glow
 uniform vec3 uNeon;
 uniform vec2 uSiren; // how bright the two groups of flashing lamps are
+uniform sampler2D uMudMap; // where mud sticks first, how much is left (see render3d/mud.js)
+uniform vec3 uMud; // level, spread over the body by the map, rubbed off by hand
 #endif
 
 vec3 skyColour(vec3 d) {
@@ -310,15 +312,26 @@ float shadowAt(vec4 sp, float ndl) {
 #ifdef CAR
 // The wrap is projected from the sides and from above (unfolding over the
 // nose and tail), blending where the body curves from one to the other.
-vec4 wrapAt(vec3 p, vec3 n) {
+void wrapUv(vec3 p, vec3 n, out vec2 top, out vec2 side) {
   float L = uWrapBox.y;
   float H = uWrapBox.z;
   float h = clamp((p.y - uWrapOn.y) / H, 0.0, 1.0);
   float u = p.z - uWrapBox.x;
   float fold = smoothstep(0.35, 0.9, abs(n.z)) * sign(n.z) * (1.0 - h) * H;
-  vec4 top = texture2D(uWrap, vec2((u + fold + H) / (L + 2.0 * H), 0.81 + 0.186 * clamp(p.x / uWrapBox.w, -1.0, 1.0)));
-  vec4 side = texture2D(uWrap, vec2(u / L, (p.x > 0.0 ? 0.616 : 0.306) - 0.302 * h));
-  return mix(top, side, smoothstep(0.52, 0.64, abs(n.x)));
+  top = vec2((u + fold + H) / (L + 2.0 * H), 0.81 + 0.186 * clamp(p.x / uWrapBox.w, -1.0, 1.0));
+  side = vec2(u / L, (p.x > 0.0 ? 0.616 : 0.306) - 0.302 * h);
+}
+vec4 wrapAt(vec3 p, vec3 n) {
+  vec2 top;
+  vec2 side;
+  wrapUv(p, n, top, side);
+  return mix(texture2D(uWrap, top), texture2D(uWrap, side), smoothstep(0.52, 0.64, abs(n.x)));
+}
+vec2 mudAt(vec3 p, vec3 n) {
+  vec2 top;
+  vec2 side;
+  wrapUv(p, n, top, side);
+  return mix(texture2D(uMudMap, top).ra, texture2D(uMudMap, side).ra, smoothstep(0.52, 0.64, abs(n.x)));
 }
 #endif
 
@@ -353,6 +366,20 @@ void main() {
       float turn = 1.0 - max(dot(n, V), 0.0);
       base = mix(base, base.brg * 0.8 + 0.12, smoothstep(0.1, 0.75, turn) * uFinish.z);
     }
+  }
+  if (uMud.x > 0.0) {
+    float mud = uMud.x * 0.6;
+    float thick = 0.4;
+    if (uMud.y > 0.5) {
+      vec2 m = mudAt(vLocal, normalize(vLocalN));
+      float from = 1.0 - uMud.x * 0.86;
+      mud = smoothstep(from - 0.03, from + 0.03, m.x) * mix(1.0, m.y, uMud.z);
+      thick = smoothstep(from, from + 0.35, m.x);
+    }
+    base = mix(base, mix(vec3(0.42, 0.27, 0.14), vec3(0.23, 0.13, 0.06), thick), mud * 0.96);
+    spec *= 1.0 - 0.85 * mud;
+    metal *= 1.0 - mud;
+    inner *= 1.0 - mud;
   }
 #else
   float d1 = texture2D(uDetail, vWorld.xz * 0.29).r;

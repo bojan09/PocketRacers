@@ -52,6 +52,7 @@ export class Player {
     this.stats = numbers(raw.stats); // lifetime counters
     this.season = numbers(raw.season, 3); // 'winter-2026:lagoon' -> stars
     this.stamps = numbers(raw.stamps, 999); // 'zippy:star' -> count, see data/stamps.js
+    this.mud = numbers(raw.mud, 100); // vehicle id -> how dirty it is, in percent
     this.cupRun = cupRun(raw.cupRun); // the championship being driven, if any
     this.favourites = strings(raw.favourites);
     this.seen = strings(raw.seen); // vehicles looked at since they unlocked
@@ -106,6 +107,14 @@ export class Player {
     return true;
   }
 
+  /** Driving makes a vehicle dirtier; washing sets it back. */
+  setMud(id, percent) {
+    const v = Math.min(100, Math.max(0, percent));
+    if (v) this.mud[id] = v;
+    else delete this.mud[id];
+    this.dirty = true;
+  }
+
   toggleFavourite(id) {
     const i = this.favourites.indexOf(id);
     if (i >= 0) this.favourites.splice(i, 1);
@@ -121,9 +130,9 @@ export class Player {
 
   save() {
     if (!this.dirty) return;
-    const { xp, cups, feats, tokens, routes, stats, season, stamps, cupRun, favourites, seen } = this;
+    const { xp, cups, feats, tokens, routes, stats, season, stamps, mud, cupRun, favourites, seen } = this;
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, season, stamps, cupRun, favourites, seen }));
+      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, season, stamps, mud, cupRun, favourites, seen }));
       this.dirty = false;
     } catch {
       /* full or blocked: keep in memory */

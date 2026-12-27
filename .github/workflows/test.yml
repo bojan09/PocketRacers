@@ -34,6 +34,7 @@ jobs:
           - { script: smoke, sections: 'firstrun,backup,season,stamps' }
           - { script: little, sections: 'kid' }
           - { script: little, sections: 'rescue' }
+          - { script: little, sections: 'wash' }
           - { script: content, sections: 'worlds-a,modes-a' }
           - { script: content, sections: 'worlds-b,modes-b' }
           - { script: content, sections: 'modes-c,modes-d,saves' }

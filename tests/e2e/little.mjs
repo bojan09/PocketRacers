@@ -4,7 +4,7 @@
 //   node tests/e2e/little.mjs [screenshotDir]     (E2E=kid runs only those sections)
 
 import assert from 'node:assert/strict';
-import { check, finish, open, section, shots } from './harness.mjs';
+import { base, browser, check, finish, open, section, shots } from './harness.mjs';
 
 const PHONE = { width: 844, height: 390 };
 const SEED = { player: { xp: 3000, feats: { lesson: 1 }, stamps: { 'zippy:star': 12 } }, progress: { points: 9000 }, garage: { owned: ['zippy', 'chomper'], selected: 'zippy' } };
@@ -250,6 +250,94 @@ if (section('rescue')) {
   });
   await check('no errors', () => assert.deepEqual(errors, []));
   await context.close();
+}
+
+// ---------------------------------------------------- brand new, and the wash
+if (section('wash')) {
+  const { context, page, errors } = await open(PHONE, '', 'low', { scale: 1, seed: { ...SEED, player: { ...SEED.player, mud: { zippy: 40 } } }, pictures: true });
+  const G = (f, a) => page.evaluate(f, a);
+  await check('driving makes the car dirty, more so beside the road', async () => {
+    const mud = await G(() => {
+      const G = window.__pocketRacers;
+      return G.player.mud.zippy;
+    });
+    assert.equal(mud, 40);
+    assert.ok(Math.abs((await G(() => window.__pocketRacers.renderer.mudLevel)) - 0.4) < 0.01, 'also in the showroom');
+    await page.tap('[data-kid=explore]');
+    await page.tap('[data-map=sunny-valley]');
+    await mode(page, 'driving');
+    const drive = (seconds, x) =>
+      G(
+        ([seconds, x]) => {
+          const G = window.__pocketRacers;
+          const before = G.player.mud.zippy;
+          for (let i = 0; i < seconds * 120; i++) {
+            if (x) G.session.player.x = x;
+            G.loop.update(1 / 120);
+          }
+          return G.player.mud.zippy - before;
+        },
+        [seconds, x],
+      );
+    const road = await drive(10, 0.01);
+    const grass = await drive(10, 1.3);
+    assert.ok(road > 1 && road < 12, `${road} on the road`);
+    assert.ok(grass > road * 1.5, `${grass} on the grass`);
+    await G(() => window.__pocketRacers.toTitle());
+  });
+  await check('a finger rubs the mud off, and then it shines', async () => {
+    const credits = await G(() => window.__pocketRacers.progress.points);
+    await page.tap('[data-kid=wash]');
+    await mode(page, 'wash');
+    assert.match(await G(() => window.__pocketRacers.audio.voice.said), /mud|dirty|bath|wash/i);
+    assert.deepEqual(await words(page), []);
+    await page.waitForFunction(() => window.__pocketRacers.renderer.mudLevel >= 0.85);
+    await shot(page, 'wash-mud');
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x: x * PHONE.width, y: y * PHONE.height }] });
+    await touch('touchStart', 0.5, 0.5);
+    for (let k = 0; k < 900 && (await page.isHidden('#wash-next')); k++) {
+      await touch('touchMove', 0.5 + 0.18 * Math.sin(k * 0.5), 0.52 + 0.17 * Math.sin(k * 0.13));
+      if (k === 20) await shot(page, 'wash-rub');
+    }
+    await touch('touchEnd');
+    assert.ok(await page.isVisible('#wash-next'), 'it gets clean');
+    assert.match(await G(() => window.__pocketRacers.audio.voice.said), /clean|shiny/i);
+    assert.equal(await G(() => window.__pocketRacers.player.mud.zippy), undefined);
+    assert.equal(await G(() => window.__pocketRacers.renderer.mudLevel), 0);
+    assert.ok((await G(() => window.__pocketRacers.progress.points)) > credits);
+    await shot(page, 'wash-clean');
+  });
+  await check('then another vehicle, or home in the own one', async () => {
+    await page.tap('#wash-next');
+    assert.notEqual(await G(() => window.__pocketRacers.renderer.carDef.id), 'zippy');
+    await page.waitForFunction(() => window.__pocketRacers.renderer.mudLevel >= 0.85);
+    await page.tap('#wash-home');
+    await mode(page, 'title');
+    assert.equal(await G(() => window.__pocketRacers.renderer.carDef.id), 'zippy');
+    assert.equal(await G(() => window.__pocketRacers.renderer.mudLevel), 0, 'still clean');
+  });
+  await check('no errors', () => assert.deepEqual(errors, []));
+  await context.close();
+
+  // A new phone, nothing set: from the first tap to the picture home.
+  const fresh = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const p = await fresh.newPage();
+  await p.goto(base);
+  await p.waitForFunction(() => window.__pocketRacers);
+  await check('a new little player ends up on the picture home', async () => {
+    await p.evaluate(() => Object.assign(window.__pocketRacers.settings, { graphics: 'low' }));
+    await p.tap('#btn-races');
+    await mode(p, 'driving');
+    await p.tap('#lesson-skip');
+    await p.tap('[data-profile=frog]');
+    await p.tap('[data-skill=little]');
+    await mode(p, 'title');
+    assert.ok(await p.isVisible('#kid-play'));
+    assert.equal(await p.evaluate(() => window.__pocketRacers.audio.voice.on), true);
+    assert.equal(await p.evaluate(() => window.__pocketRacers.progress.points), 0, 'no trophy for the cars that come with the game');
+  });
+  await fresh.close();
 }
 
 await finish();
