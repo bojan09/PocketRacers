@@ -8,6 +8,7 @@
     "serve": "node tools/serve.mjs",
     "test": "node --test \"tests/unit/*.test.js\"",
     "test:e2e": "node tests/e2e/smoke.mjs",
+    "test:content": "node tests/e2e/content.mjs",
     "fleet": "node tools/fleet-meta.mjs",
     "layouts": "node tools/layout-meta.mjs",
     "thumbs": "node tools/thumbs.mjs",

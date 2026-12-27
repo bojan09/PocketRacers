@@ -116,6 +116,12 @@ export class Vault {
       }
       this.rev = rev;
       this.writeLocal(REV, String(rev));
+    } else {
+      // The local copy is newer, but part of it may have been wiped while
+      // the game ran. (A save that was removed on purpose is null here.)
+      for (const [k, v] of kept) {
+        if (k !== REV && typeof v === 'string' && String(k).startsWith(PREFIX) && this.getItem(k) === null) this.writeLocal(k, v);
+      }
     }
     // From here on both copies hold the same.
     for (const k of this.localKeys()) if (kept.get(k) !== this.getItem(k)) this.later(k, this.getItem(k));

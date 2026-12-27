@@ -262,7 +262,8 @@ export function randomLook(v, rng = Math.random, { calm = false } = {}) {
   const pick = (a) => a[Math.floor(rng() * a.length)];
   const maybe = (p, a, no) => (rng() < p ? pick(a) : no);
   const [body, accent, stripe, rim] = randomPalette(rng);
-  const patterns = Object.keys(PATTERNS).filter((p) => p !== 'clean');
+  // Never the vehicle's own pattern or rims, or a shuffle might not show.
+  const patterns = Object.keys(PATTERNS).filter((p) => p !== 'clean' && p !== v.livery);
   const look = {
     body,
     accent,
@@ -272,7 +273,7 @@ export function randomLook(v, rng = Math.random, { calm = false } = {}) {
     stSize: pick(['medium', 'medium', 'large', 'small']),
     num: Math.floor(rng() * 100),
     numStyle: pick(Object.keys(NUMBER_STYLES)),
-    rimStyle: pick(Object.keys(WHEEL_STYLES).filter((k) => k !== 'stock')),
+    rimStyle: pick(Object.keys(WHEEL_STYLES).filter((k) => k !== 'stock' && k !== v.rimStyle)),
     rim,
     tyre: maybe(0.5, Object.keys(TYRES), 'black'),
     ride: rng() < 0.6 ? 'stock' : pick(Object.keys(RIDE_HEIGHTS)),

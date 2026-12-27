@@ -4,62 +4,10 @@
 //
 //   node tests/e2e/smoke.mjs [screenshotDir]     (E2E=garage,maps runs only those sections)
 
-import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { startServer } from '../../tools/serve.mjs';
 import { EVENTS } from '../../src/data/events.js';
-
-const require = createRequire(import.meta.url);
-let chromium;
-try {
-  ({ chromium } = require('playwright'));
-} catch {
-  ({ chromium } = require('/opt/node22/lib/node_modules/playwright'));
-}
-
-const shots = process.argv[2];
-if (shots) mkdirSync(shots, { recursive: true });
-
-const server = await startServer(0);
-const base = `http://localhost:${server.address().port}/`;
-const browser = await chromium.launch();
-const results = [];
-let failed = 0;
-
-async function check(name, fn) {
-  try {
-    await fn();
-    results.push(`  ok   ${name}`);
-  } catch (e) {
-    failed++;
-    results.push(`  FAIL ${name}\n       ${e.message.split('\n')[0]}`);
-  }
-  console.log(results[results.length - 1]);
-}
-
-async function open(viewport, query = '', quality = 'low') {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-  // Headless Chromium rasterises WebGL in software, so functional checks run
-  // on the Low preset to stay fast; rendering cost is measured separately.
-  await context.addInitScript((q) => {
-    if (!localStorage.getItem('pocketracers.settings')) {
-      localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: q } }));
-    }
-    // One player (🦊), so the game opens on the home screen.
-    if (!localStorage.getItem('pocketracers.profiles')) {
-      localStorage.setItem('pocketracers.profiles', JSON.stringify({ v: 1, list: ['fox'], current: 'fox' }));
-    }
-  }, quality);
-  const page = await context.newPage();
-  const errors = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base + query);
-  await page.waitForFunction(() => window.__pocketRacers);
-  const cdp = await context.newCDPSession(page);
-  return { context, page, errors, cdp };
-}
+import { ALL_EVENTS } from '../../src/core/career.js';
+import { base, browser, check, finish, open, results, rewards, section, shots } from './harness.mjs';
 
 const center = (page, sel) =>
   page.$eval(sel, (el) => {
@@ -100,10 +48,6 @@ async function home(page) {
   await page.click('#btn-menu');
   await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
 }
-
-/** Sections to run: all, or `E2E=garage,maps node tests/e2e/smoke.mjs`. */
-const only = process.env.E2E?.split(',');
-const section = (name) => !only || only.includes(name);
 
 const PLAYER = (key) => `pocketracers.${key}@fox`;
 
@@ -150,7 +94,8 @@ if (section('landscape')) {
     assert.ok((await state(page)).touch.left);
     await touch(cdp, 'touchMove', [{ x: (left.x + right.x) / 2, y: left.y }]);
     await touch(cdp, 'touchMove', [right]);
-    await page.waitForTimeout(50);
+    // The browser hands out moves once per frame; software frames are slow.
+    await page.waitForFunction(() => window.__pocketRacers.input.touch.state.right, null, { timeout: 3000 }).catch(() => {});
     const s = await state(page);
     assert.ok(s.touch.right && !s.touch.left, JSON.stringify(s.touch));
     await touch(cdp, 'touchEnd', []);
@@ -215,7 +160,9 @@ if (section('landscape')) {
 // -------------------------------------------------------------- portrait
 if (section('portrait')) {
   // Phones play landscape only: portrait shows a blocking prompt and pauses.
-  const { context, page, errors } = await open({ width: 390, height: 844 });
+  const { context, page, errors, cdp } = await open({ width: 390, height: 844 });
+  // (setViewportSize fails here when the browser window counts as maximised.)
+  const turn = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
   await check('portrait phone: rotate prompt covers the game', async () => {
     assert.ok(await page.isVisible('#rotate-screen'));
     assert.match(await page.textContent('#rotate-screen'), /sideways/);
@@ -223,10 +170,10 @@ if (section('portrait')) {
     assert.ok(top, 'prompt is on top of everything');
   });
   await check('turning to landscape hides the prompt; back to portrait pauses', async () => {
-    await page.setViewportSize({ width: 844, height: 390 });
-    assert.ok(await page.isHidden('#rotate-screen'));
+    await turn(844, 390);
+    await page.waitForSelector('#rotate-screen', { state: 'hidden', timeout: 3000 });
     await drive(page);
-    await page.setViewportSize({ width: 390, height: 844 });
+    await turn(390, 844);
     await page.waitForFunction(() => window.__pocketRacers.mode === 'paused');
     assert.ok(await page.isVisible('#rotate-screen'));
     if (shots) await page.screenshot({ path: `${shots}/portrait-blocked.png` });
@@ -260,7 +207,9 @@ if (section('tilt')) {
   await check('tilt with sensor data: calibrates to neutral and steers', async () => {
     // Simulate a device held at a slight angle (the calibration offset),
     // then rotated like a wheel. Which Euler angle that changes depends on
-    // the emulated screen rotation, so pick the matching one.
+    // the emulated screen rotation, so pick the matching one. Newer Chrome
+    // asks for the motion sensors, like iOS does.
+    await context.grantPermissions(['gyroscope', 'accelerometer', 'magnetometer']);
     const angle = await page.evaluate(() => screen.orientation?.angle ?? 0);
     await page.evaluate((angle) => {
       window.__fakeRoll = 5;
@@ -383,8 +332,8 @@ if (section('assist')) {
   const { context, page, errors } = await open({ width: 844, height: 390 });
   const next = () => page.evaluate(() => window.__pocketRacers.nextEvent().id);
   await check('Little Driver is on by default and skips knockout races in ▶ Play', async () => {
-    // Finish every race before the knockout, so it would be next.
-    const before = EVENTS.slice(0, EVENTS.findIndex((e) => e.id === 'knockout')).map((e) => e.id);
+    // Finish everything but two races, so the knockout would be next.
+    const before = ALL_EVENTS.map((e) => e.id).filter((id) => id !== 'knockout' && id !== 'frosty');
     await page.evaluate((ids) => {
       for (const id of ids) window.__pocketRacers.career.record(id, 3, 60);
     }, before);
@@ -620,6 +569,7 @@ if (section('races')) {
   });
   await check('retry restarts the race; menu returns to free drive', async () => {
     await page.click('#results-retry');
+    await rewards(page);
     await page.waitForFunction(() => window.__pocketRacers.mode === 'driving' && window.__pocketRacers.race?.phase === 'countdown');
     await page.click('#btn-pause');
     await page.click('#btn-menu');
@@ -729,8 +679,4 @@ if (section('perf')) {
   await context.close();
 }
 
-await browser.close();
-server.close();
-console.log(results.join('\n'));
-console.log(failed ? `\n${failed} check(s) failed` : '\nall e2e checks passed');
-process.exit(failed ? 1 : 0);
+await finish();
