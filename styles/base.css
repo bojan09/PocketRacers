@@ -42,6 +42,9 @@
   --hot: #ff4557;
   --cool: #45c4ff;
   --good: #46d68c;
+  --gold: #ffcc29;
+  --silver: #cfd8e6;
+  --bronze: #e39a5b;
   --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --head: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', var(--body);
   --r: 8px;

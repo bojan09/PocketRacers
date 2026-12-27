@@ -47,7 +47,8 @@ import { ANIMALS } from '../data/animals.js';
 import { nitroColour } from '../data/vehicles.js';
 import { PROP_MODELS } from './props.js';
 import { PROP_KINDS } from '../data/props.js';
-import { installWorldRendering } from './worldRenderer.js';
+import { installWorldRendering, buildArch } from './worldRenderer.js';
+import { ROAD_HALF } from '../world/openWorld.js';
 import { Particles, Weather, FX_FLOATS, RIBBON_SAMPLES } from './particles.js';
 
 // Draw scale of the hidden animals (small ones are drawn bigger).
@@ -89,6 +90,26 @@ const QUALITY = {
   low: { dprCap: 1, fogScale: 0.65, particles: 0.3, clouds: false, shadow: 0, shadowRange: 0, carLod: 7, props: 0.55, wrap: [512, 256], simple: true },
 };
 const DEG = Math.PI / 180;
+
+/** Half width of the arch model, in metres. */
+const ARCH_HALF = ROAD_HALF + 1.6;
+
+/** Marker over a rival: a slim four-sided arrow pointing down. */
+function markerArrow() {
+  const mb = new MeshBuilder().material(0.3, 0.2);
+  const c = [1, 0.27, 0.34];
+  const w = 0.42;
+  const tip = [0, -0.75, 0];
+  const top = [
+    [-w, 0, -w],
+    [w, 0, -w],
+    [w, 0, w],
+    [-w, 0, w],
+  ];
+  for (let i = 0; i < 4; i++) mb.tri(top[(i + 1) % 4], top[i], tip, c, 0.9);
+  mb.quad(top[0], top[1], top[2], top[3], c, 0.9);
+  return mb;
+}
 
 export class Renderer3D {
   constructor(canvas, overlay, track, carDef, traffic) {
@@ -512,6 +533,85 @@ export class Renderer3D {
     this.racerMeshes = racers.map((r) => this.vehicleMeshes(r.car));
   }
 
+  /** The see-through car of a time trial (null: none). */
+  setGhost(def) {
+    this.freeVehicleMeshes(this.ghostCar);
+    this.ghostCar = def ? this.vehicleMeshes(def) : null;
+  }
+
+  /**
+   * What the current run adds to the track.
+   * @param race   the Race or Challenge, or null
+   * @param ghost  the ghost's position (GhostPlayer.p), or undefined
+   */
+  setRun(race, ghost) {
+    this.run = race;
+    this.ghostP = ghost;
+  }
+
+  /** The next checkpoint gate, and an arrow over the car with the bounty. */
+  drawRunMarks(session, fogFar) {
+    const { run } = this;
+    if (!run) return;
+    const T = this.track;
+    const m = this.tmp;
+    const fr = this.frame2;
+    const z = run.gateZ;
+    if (z !== null && z !== undefined) {
+      this.gateArch ||= uploadMesh(this.gl, buildArch(false));
+      T.frame(z, 0, fr);
+      if (this.near(fr.pos, fogFar)) {
+        const w = (T.roadHalfWidthM + 0.4) / ARCH_HALF;
+        mat4.fromBasis(m, fr.R, fr.U, [-fr.T[0], -fr.T[1], -fr.T[2]], fr.pos);
+        mat4.translate(m, m, 0, Math.abs(Math.sin(this.time * 3)) * 0.25, 0);
+        mat4.scale(m, m, w, 1, 1);
+        this.drawLit(this.gateArch, m);
+      }
+    }
+    const target = session.racers.find((r) => r.bounty);
+    if (target && !(target.p.ghost > 0)) {
+      this.arrowMesh ||= uploadMesh(this.gl, markerArrow());
+      T.frame(target.p.z, target.p.x, fr, target.p.route);
+      if (this.near(fr.pos, 200)) {
+        const h = 3.1 + target.p.air + Math.sin(this.time * 5) * 0.2;
+        mat4.identity(m);
+        mat4.translate(m, m, fr.pos[0] + fr.U[0] * h, fr.pos[1] + fr.U[1] * h, fr.pos[2] + fr.U[2] * h);
+        mat4.rotateY(m, m, this.time * 2.4);
+        this.drawLit(this.arrowMesh, m);
+      }
+    }
+  }
+
+  /** The ghost: depth first, then its nearest surfaces blended over the scene. */
+  drawGhost(fogFar) {
+    const { ghostCar: M, ghostP: p } = this;
+    if (!M?.ready || !p) return;
+    const gl = this.gl;
+    const d = (this.ghostDraw ||= { m: mat4.create(), body: mat4.create(), droop: 0, brake: false });
+    const fr = this.frame2;
+    this.racerMatrix(p, 1, M.anchors, d.m, fr);
+    if (!this.near(fr.pos, fogFar)) return;
+    d.meshes = M;
+    d.body.set(d.m);
+    d.far = this.farAway(fr.pos);
+    d.spin = p.z * this.track.metresPerUnit;
+    d.steer = 0;
+    // Clearer when far away, faint when it would block the view.
+    const c = this.eye;
+    const near = Math.hypot(fr.pos[0] - c[0], fr.pos[1] - c[1], fr.pos[2] - c[2]);
+    const a = clamp((near - 3) / 14, 0.12, 0.5);
+    this.useLit(this.carProg);
+    gl.colorMask(false, false, false, false);
+    this.drawCar(d);
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, a);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    this.drawCar(d);
+    gl.disable(gl.BLEND);
+    this.useLit(this.lit);
+  }
+
   /** World matrix for a racer body (air, ramp pitch, spin and roll). */
   racerMatrix(p, alpha, anchors, out, f) {
     const T = this.track;
@@ -774,7 +874,7 @@ export class Renderer3D {
     const sp = p.speed / h.maxSpeed;
     const seg = T.segAt(pz, p.route);
     const latM = (p.latVel - seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0))) * T.roadHalfWidthM;
-    const slip = clamp(Math.atan2(latM, Math.max(4, Math.abs(speedM))), -0.45, 0.45) * Math.sign(p.speed || 1) + p.steer * 0.05;
+    const slip = clamp(Math.atan2(latM, Math.max(4, Math.abs(speedM))), -0.45, 0.45) * Math.sign(p.speed || 1) + p.steer * 0.05 + p.driftAngle;
     let pitch = 0;
     if (p.airborne) pitch = clamp(Math.atan2(p.vy, Math.max(5, Math.abs(speedM))) * 0.6, -0.3, 0.35);
     else if (p.rampPitch) pitch = p.rampPitch;
@@ -1012,6 +1112,8 @@ export class Renderer3D {
     this.drawPickups(session, fogFar);
     if (this.field.pack) this.drawWorldThings(session, fogFar, dt);
     this.drawAnimals(session, fogFar);
+    this.drawRunMarks(session, fogFar);
+    this.drawGhost(fogFar);
 
     // --- Particles, clouds & contact shadows ---------------------------------
     this.emitPlayerFx(session, f, carM, speedM, sp, dt, inTunnel);

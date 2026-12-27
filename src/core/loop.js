@@ -1,4 +1,4 @@
-// Fixed-timestep game loop. Physics always advances in FIXED_DT steps so
+// Fixed-timestep game loop: physics always advances in 1/120 s steps so
 // handling feels the same at 30, 60 or 120 Hz; rendering receives the
 // leftover fraction (alpha) for interpolation.
 
@@ -17,7 +17,10 @@ export function advance(state, frameDt, stepFn) {
   return steps;
 }
 
+const SLOWEST = 0.3;
+
 export class GameLoop {
+  /** `render(alpha, dt, realDt)`: dt follows slow motion, realDt doesn't. */
   constructor({ update, render }) {
     this.update = update;
     this.render = render;
@@ -25,6 +28,7 @@ export class GameLoop {
     this.running = false;
     this.last = 0;
     this.raf = 0;
+    this.slow = 0; // seconds of slow motion left
     this.frameMs = 16.7; // smoothed, for the FPS meter / quality heuristics
     this._tick = this._tick.bind(this);
   }
@@ -42,13 +46,23 @@ export class GameLoop {
     cancelAnimationFrame(this.raf);
   }
 
+  /** Slow motion for `seconds` of real time, easing back at the end. */
+  slowMotion(seconds) {
+    this.slow = Math.max(this.slow, seconds);
+  }
+
   _tick(now) {
     if (!this.running) return;
-    const dt = (now - this.last) / 1000;
+    const dt = Math.max(0, now - this.last) / 1000; // the first frame can carry an older time
     this.last = now;
     this.frameMs += (dt * 1000 - this.frameMs) * 0.05;
-    advance(this.state, dt, this.update);
-    this.render(this.state.accumulator / FIXED_DT, dt);
+    let scale = 1;
+    if (this.slow > 0) {
+      scale = SLOWEST + (1 - SLOWEST) * Math.max(0, 1 - this.slow / 0.25);
+      this.slow = Math.max(0, this.slow - dt);
+    }
+    advance(this.state, dt * scale, this.update);
+    this.render(this.state.accumulator / FIXED_DT, dt * scale, dt);
     this.raf = requestAnimationFrame(this._tick);
   }
 }

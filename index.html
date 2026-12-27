@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#1b1f3b" />
+    <meta name="theme-color" content="#0b0e14" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Pocket Racers" />
-    <meta name="description" content="Pocket Racers — a free, colourful racing game for phones and tablets." />
+    <meta name="description" content="Pocket Racers: arcade racing with 171 vehicles, 10 worlds and takedowns. Free, no ads, works offline." />
     <title>Pocket Racers</title>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
     <link rel="stylesheet" href="styles/base.css" />
-    <link rel="stylesheet" href="styles/main.css" />
+    <link rel="stylesheet" href="styles/play.css" />
+    <link rel="stylesheet" href="styles/screens.css" />
     <link rel="stylesheet" href="styles/garage.css" />
     <script type="module" src="src/main.js"></script>
   </head>
@@ -22,7 +23,7 @@
     <div id="app">
       <canvas id="game" aria-label="Race view"></canvas>
       <canvas id="fx-overlay" aria-hidden="true"></canvas>
-      <div id="no-webgl" class="screen" hidden>
+      <div id="no-webgl" class="screen screen-dim" hidden>
         <div class="panel">
           <h2>3D graphics unavailable</h2>
           <p>Pocket Racers needs WebGL, which this browser has turned off or doesn't support. Try updating your browser, or open the game in Chrome or Safari.</p>
@@ -32,28 +33,34 @@
       <!-- Gameplay HUD -->
       <div id="hud" class="hud" hidden>
         <div class="hud-left">
-          <div class="pill score-pill">
-            <span class="star-icon" aria-hidden="true">★</span> <b id="hud-score">0</b>
-            <span id="hud-combo" class="combo" hidden>×2</span>
-          </div>
-          <div class="pill pos-pill" id="hud-pos-pill" hidden><span class="pill-label">POS</span> <b id="hud-pos">1/6</b></div>
-          <div class="pill"><span class="pill-label">LAP</span> <b id="hud-lap">1</b></div>
-          <div class="pill time"><span class="pill-label">TIME</span> <b id="hud-time">0:00.00</b></div>
-          <div class="pill time"><span class="pill-label">BEST</span> <b id="hud-best">--:--.--</b></div>
-          <div class="pill flag-pill" id="hud-flag" hidden><span aria-hidden="true">🏁</span> <b id="hud-flag-gates">0/0</b> <b id="hud-flag-time">0:00.0</b></div>
-          <div class="pill far-pill" id="hud-far" hidden><span aria-hidden="true">🏠</span> <b>0.0 km</b></div>
+          <div class="hud-pos" id="hud-pos-pill" hidden><b id="hud-pos">1/6</b></div>
+          <dl class="hud-times">
+            <div><dt>Lap</dt><dd id="hud-lap">1</dd></div>
+            <div><dt>Time</dt><dd id="hud-time">0:00.00</dd></div>
+            <div><dt>Best</dt><dd id="hud-best">--:--.--</dd></div>
+            <div class="hud-score"><dt>Score</dt><dd><span id="hud-score">0</span> <em id="hud-combo" hidden>×2</em></dd></div>
+          </dl>
+          <div class="hud-chip" id="hud-flag" hidden><i data-icon="flag"></i><b id="hud-flag-gates">0/0</b><b id="hud-flag-time">0:00.0</b></div>
+          <div class="hud-chip" id="hud-far" hidden><i data-icon="home"></i><b>0.0 km</b></div>
           <canvas id="minimap" class="minimap" aria-label="Island map" hidden></canvas>
         </div>
+        <div class="hud-goal" id="hud-goal" hidden>
+          <div class="goal-line">
+            <span class="goal-left" id="goal-left"></span>
+            <b id="goal-value">0</b><small id="goal-unit"></small>
+            <span class="goal-lives" id="goal-lives" hidden></span>
+          </div>
+          <div class="goal-bar"><i id="goal-fill"></i></div>
+          <div class="goal-marks" id="goal-marks"></div>
+        </div>
         <div class="hud-right">
-          <button id="btn-honk" class="icon-btn honk-btn" aria-label="Honk"><span aria-hidden="true">📯</span></button>
+          <button id="btn-honk" class="g-btn honk-btn" aria-label="Honk"><i data-icon="horn"></i></button>
           <div class="speedo"><b id="hud-speed">0</b><span>km/h</span></div>
-          <button id="btn-pause" class="icon-btn" aria-label="Pause">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" /><rect x="14" y="5" width="4" height="14" rx="1.5" /></svg>
-          </button>
+          <button id="btn-pause" class="g-btn" aria-label="Pause"><i data-icon="pause"></i></button>
         </div>
         <div id="road-arrow" class="road-arrow" aria-label="The road is this way" hidden>
           <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 58 34H42v24H22V34H6z" /></svg>
-          <span aria-hidden="true">🛣️</span>
+          <span id="road-arrow-what">Road</span>
         </div>
         <div id="countdown" class="countdown" aria-live="assertive" hidden></div>
         <div id="toast" class="toast" aria-live="polite"></div>
@@ -65,9 +72,9 @@
       <div id="world-map" class="world-map" hidden>
         <canvas id="world-map-canvas"></canvas>
         <div class="world-map-bar">
-          <div class="pill"><span aria-hidden="true">🗺️</span> <b id="world-map-pct">0%</b></div>
-          <button id="btn-go-home" class="icon-btn map-btn" aria-label="Drive home"><span aria-hidden="true">🏠</span></button>
-          <button id="btn-map-close" class="icon-btn map-btn" aria-label="Close map"><span aria-hidden="true">▶️</span></button>
+          <div class="hud-chip"><i data-icon="map"></i><b id="world-map-pct">0%</b></div>
+          <button id="btn-go-home" class="g-btn" aria-label="Drive home"><i data-icon="home"></i></button>
+          <button id="btn-map-close" class="g-btn main" aria-label="Close map"><i data-icon="play"></i></button>
         </div>
       </div>
 
@@ -107,38 +114,73 @@
         </div>
       </div>
 
-      <!-- Home: three big picture buttons, no reading needed -->
+      <!-- Home -->
       <section id="screen-title" class="screen screen-title">
         <header class="home-top">
-          <button id="btn-profile" class="avatar-btn" aria-label="Change player"><span class="avatar" id="home-avatar"></span><b id="title-bank"></b></button>
-          <div class="home-corner">
-            <button id="btn-badges" class="round-btn" aria-label="Badges"><span aria-hidden="true">🏆</span><b id="title-badges"></b></button>
-            <button id="btn-grownup" class="round-btn small" aria-label="Grown-ups"><span aria-hidden="true">⚙️</span></button>
-          </div>
+          <button id="btn-profile" class="driver" aria-label="Change player">
+            <span class="avatar" id="home-avatar"></span>
+            <span class="driver-info">
+              <span><b id="home-level">Level 1</b><small id="home-xp"></small></span>
+              <i class="bar"><i id="home-xp-bar"></i></i>
+            </span>
+          </button>
+          <span class="credits" id="title-bank"></span>
+          <span class="grow"></span>
+          <button id="btn-badges" class="g-btn" aria-label="Trophies"><i data-icon="trophy"></i><b class="count" id="title-badges"></b></button>
+          <button id="btn-grownup" class="g-btn" aria-label="Settings (grown-ups)"><i data-icon="gear"></i></button>
         </header>
-        <h1 class="logo"><span>Pocket</span><span>Racers</span></h1>
-        <div class="home-buttons">
-          <button id="btn-drive" class="home-btn drive" aria-label="Drive"><span class="home-icon" aria-hidden="true">🗺️</span><b>Drive</b></button>
-          <button id="btn-races" class="home-btn play" aria-label="Play"><svg class="home-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg><b>Play</b></button>
-          <button id="btn-garage" class="home-btn garage" aria-label="Garage"><span class="home-icon" aria-hidden="true">🚗</span><b>Garage</b><small id="title-car"></small></button>
+        <div class="home-main">
+          <h1 class="logo"><span>Pocket</span> <span>Racers</span></h1>
+          <button id="btn-races" class="play-btn" aria-label="Play"><i data-icon="play"></i><span><b>Play</b><small id="home-next"></small></span></button>
         </div>
+        <nav class="home-nav">
+          <button id="btn-worlds"><i data-icon="globe"></i><b>Worlds</b><small id="home-worlds"></small></button>
+          <button id="btn-garage"><i data-icon="garage"></i><b>Garage</b><small id="title-car"></small></button>
+          <button id="btn-drive"><i data-icon="map"></i><b>Free drive</b><small>Explore, no rules</small></button>
+          <button id="btn-today"><i data-icon="calendar"></i><b>Challenges</b><small id="home-today"></small></button>
+        </nav>
       </section>
 
       <!-- Who's playing? -->
-      <section id="screen-profiles" class="screen screen-profiles" hidden>
-        <h2 class="who" id="profiles-title">Who's playing?</h2>
+      <section id="screen-profiles" class="screen screen-dim screen-profiles" hidden>
+        <h2 id="profiles-title">Who's playing?</h2>
         <div class="profile-row" id="profile-row"></div>
       </section>
 
-      <!-- Free drive: pick a map by its picture -->
-      <section id="screen-maps" class="screen screen-events" hidden>
-        <div class="events-wrap">
-          <header class="events-top">
-            <button id="maps-back" class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg></button>
-            <h2>🗺️</h2>
-          </header>
-          <div class="map-grid" id="map-grid"></div>
+      <!-- Worlds: events and quick races -->
+      <section id="screen-worlds" class="screen page screen-worlds" hidden>
+        <div class="page-art" id="world-art" aria-hidden="true"></div>
+        <header class="page-top">
+          <button id="worlds-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
+          <h2>Worlds</h2>
+          <span class="grow"></span>
+          <button id="worlds-car" class="car-chip" aria-label="Change vehicle"></button>
+        </header>
+        <div class="worlds-body">
+          <div class="world-list" id="world-list"></div>
+          <div class="world-info" id="world-info"></div>
         </div>
+      </section>
+
+      <!-- Daily and weekly challenges, event of the day, championships -->
+      <section id="screen-today" class="screen page" hidden>
+        <header class="page-top">
+          <button id="today-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
+          <h2>Challenges</h2>
+          <div class="seg" id="today-tabs"></div>
+          <span class="grow"></span>
+          <span class="hint" id="today-hint"></span>
+        </header>
+        <div class="page-body" id="today-body"></div>
+      </section>
+
+      <!-- Free drive: pick a map by its picture -->
+      <section id="screen-maps" class="screen page" hidden>
+        <header class="page-top">
+          <button id="maps-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
+          <h2>Free drive</h2>
+        </header>
+        <div class="page-body"><div class="map-grid" id="map-grid"></div></div>
       </section>
 
       <!-- Garage: pick, unlock and customise vehicles -->
@@ -191,122 +233,178 @@
         </div>
       </section>
 
-      <!-- Race events (career) -->
-      <section id="screen-events" class="screen screen-events" hidden>
-        <div class="events-wrap">
-          <header class="events-top">
-            <button id="events-back" class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg></button>
-            <h2>Races</h2>
-            <span class="bank-pill" id="events-stars"></span>
-          </header>
-          <div class="event-grid" id="event-grid"></div>
+      <!-- The classic career ladder -->
+      <section id="screen-events" class="screen page" hidden>
+        <header class="page-top">
+          <button id="events-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
+          <h2>Classic career</h2>
+          <span class="grow"></span>
+          <span class="credits" id="events-stars"></span>
+        </header>
+        <div class="page-body"><div class="event-grid" id="event-grid"></div></div>
+      </section>
+
+      <!-- Trophies: badges, stickers, records -->
+      <section id="screen-badges" class="screen page" hidden>
+        <header class="page-top">
+          <button id="badges-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
+          <h2>Trophies</h2>
+          <div class="seg" id="badges-tabs"></div>
+          <span class="grow"></span>
+          <span class="credits" id="badges-count"></span>
+        </header>
+        <div class="page-body" id="badges-body">
+          <div data-body="badges"><div class="badge-grid" id="badge-grid"></div></div>
+          <div data-body="stickers"><div class="sticker-book" id="sticker-book" aria-label="Animals found"></div></div>
+          <div data-body="records" id="records-body"></div>
         </div>
       </section>
 
-      <!-- Badges (achievements) -->
-      <section id="screen-badges" class="screen screen-events" hidden>
-        <div class="events-wrap">
-          <header class="events-top">
-            <button id="badges-back" class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg></button>
-            <h2>Badges</h2>
-            <span class="bank-pill" id="badges-count"></span>
-          </header>
-          <div class="sticker-book" id="sticker-book" aria-label="Animals found"></div>
-          <div class="badge-grid" id="badge-grid"></div>
-        </div>
-      </section>
-
-      <!-- Race results -->
-      <section id="screen-results" class="screen screen-results" hidden>
+      <!-- Results -->
+      <section id="screen-results" class="screen screen-dim screen-results" hidden>
         <div class="confetti-rain" id="results-confetti" aria-hidden="true"></div>
-        <div class="panel results-panel" role="dialog" aria-modal="true" aria-labelledby="results-title">
-          <div class="result-medal" id="results-medal" aria-hidden="true"></div>
-          <h2 id="results-title"></h2>
-          <div class="result-stars" id="results-stars" aria-label="Stars"></div>
-          <div class="podium" id="results-podium" aria-hidden="true"></div>
-          <p class="result-sub" id="results-sub"></p>
-          <ol class="standings" id="results-standings"></ol>
-          <p class="result-points" id="results-points"></p>
-          <div class="result-badges" id="results-badges"></div>
-          <div class="row-buttons">
-            <button id="results-events" class="home-btn small" aria-label="Home"><span class="home-icon" aria-hidden="true">🏠</span></button>
-            <button id="results-retry" class="home-btn small" aria-label="Again"><span class="home-icon" aria-hidden="true">↻</span></button>
-            <button id="results-next" class="home-btn play" aria-label="Next race"><svg class="home-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg></button>
+        <div class="results" role="dialog" aria-modal="true" aria-labelledby="results-title">
+          <div class="results-main">
+            <p class="results-event" id="results-event"></p>
+            <h2 id="results-title"></h2>
+            <div class="result-stars" id="results-stars" aria-label="Stars"></div>
+            <p class="result-sub" id="results-sub"></p>
+            <div class="podium" id="results-podium" aria-hidden="true"></div>
+            <ol class="standings" id="results-standings"></ol>
+          </div>
+          <div class="results-side">
+            <ul class="pay" id="results-points"></ul>
+            <div class="xp-row"><b id="results-level"></b><i class="bar"><i id="results-xp"></i></i><small id="results-xp-text"></small></div>
+            <div class="result-badges" id="results-badges"></div>
+            <div class="results-buttons">
+              <button id="results-events" class="g-btn" aria-label="Home"><i data-icon="home"></i></button>
+              <button id="results-retry" class="btn-line"><i data-icon="restart"></i><span>Again</span></button>
+              <button id="results-next" class="btn-main"><span>Next</span><i data-icon="next"></i></button>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- Pause: three big icons -->
-      <section id="screen-pause" class="screen screen-pause" hidden>
-        <div class="pause-buttons" role="dialog" aria-modal="true" aria-label="Paused">
-          <button id="btn-menu" class="home-btn small" aria-label="Home"><span class="home-icon" aria-hidden="true">🏠</span></button>
-          <button id="btn-resume" class="home-btn play" aria-label="Resume"><svg class="home-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg></button>
-          <button id="btn-restart" class="home-btn small" aria-label="Restart"><span class="home-icon" aria-hidden="true">↻</span></button>
+      <!-- Level up, new vehicles -->
+      <section id="screen-reward" class="screen screen-dim screen-reward" hidden>
+        <div class="reward" role="dialog" aria-modal="true" aria-labelledby="reward-title">
+          <small id="reward-kicker"></small>
+          <h2 id="reward-title"></h2>
+          <div class="reward-pic" id="reward-pic"></div>
+          <ul id="reward-list"></ul>
+          <button id="reward-ok" class="btn-main"><span>Continue</span></button>
+        </div>
+      </section>
+
+      <!-- Pause -->
+      <section id="screen-pause" class="screen screen-dim screen-pause" hidden>
+        <div class="pause" role="dialog" aria-modal="true" aria-label="Paused">
+          <h2>Paused</h2>
+          <button id="btn-resume" class="btn-main"><i data-icon="play"></i><span>Resume</span></button>
+          <button id="btn-restart" class="btn-line"><i data-icon="restart"></i><span>Restart</span></button>
+          <button id="btn-menu" class="btn-line"><i data-icon="home"></i><span>Leave</span></button>
+          <div class="pause-sound">
+            <button class="g-btn" id="pause-music" aria-label="Music" aria-pressed="true"><i data-icon="music"></i></button>
+            <button class="g-btn" id="pause-sound" aria-label="Sound" aria-pressed="true"><i data-icon="sound"></i></button>
+          </div>
         </div>
       </section>
 
       <!-- Grown-up lock: a sum young children can't answer yet -->
-      <section id="screen-gate" class="screen screen-gate" hidden>
+      <section id="screen-gate" class="screen screen-dim screen-gate" hidden>
         <div class="panel gate-panel" role="dialog" aria-modal="true" aria-labelledby="gate-title">
-          <button id="gate-cancel" class="gate-x" aria-label="Close">✕</button>
+          <button id="gate-cancel" class="g-btn gate-x" aria-label="Close"><i data-icon="close"></i></button>
           <h2 id="gate-title">Grown-ups only</h2>
           <p class="gate-q"><span id="gate-q"></span> = <b id="gate-answer"></b></p>
           <div class="keypad" id="gate-keys"></div>
         </div>
       </section>
 
-      <!-- Grown-up settings -->
-      <section id="screen-grownup" class="screen screen-pause" hidden>
-        <div class="panel" role="dialog" aria-modal="true" aria-labelledby="grownup-title">
-          <div class="grownup-top">
-            <h2 id="grownup-title">Grown-ups</h2>
-            <button id="grownup-done" class="big-btn">Done</button>
+      <!-- Settings -->
+      <section id="screen-grownup" class="screen page screen-grownup" hidden>
+        <header class="page-top">
+          <h2 id="grownup-title">Settings</h2>
+          <span class="grow"></span>
+          <button id="grownup-done" class="btn-main"><i data-icon="check"></i><span>Done</span></button>
+        </header>
+        <div class="page-body settings panel" role="dialog" aria-modal="true" aria-labelledby="grownup-title">
+          <div class="settings-cols">
+            <section>
+              <h3>Players</h3>
+              <p class="note">Each player has their own vehicles, stars and trophies. <b>Little Driver</b> keeps the car on the road, rescues it when stuck, skips knockout races and makes rivals easier. Removing a player deletes their progress.</p>
+              <div class="gu-profiles" id="gu-profiles"></div>
+              <button id="gu-races" class="btn-line"><i data-icon="flag"></i><span>Classic career: full race list</span></button>
+            </section>
+            <section>
+              <h3>Controls</h3>
+              <div class="segmented" data-setting="controlScheme">
+                <button data-value="buttons">Buttons</button>
+                <button data-value="wheel">Wheel</button>
+                <button data-value="tilt">Tilt</button>
+              </div>
+              <label class="slider-row"><span>Steering sensitivity</span><input type="range" min="0.5" max="1.5" step="0.05" data-setting="steerSensitivity" /></label>
+              <div class="tilt-only row-inline">
+                <button id="btn-calibrate" class="btn-line"><span>Calibrate tilt</span></button>
+                <small>Hold the device how you like to play, then tap.</small>
+              </div>
+              <label class="toggle-row"><input type="checkbox" data-setting="autoAccelerate" /> <span>Auto-accelerate</span></label>
+              <div class="segmented" data-setting="buttonSize" aria-label="Button size">
+                <button data-value="s">Small buttons</button>
+                <button data-value="m">Medium</button>
+                <button data-value="l">Large</button>
+              </div>
+              <label class="toggle-row"><input type="checkbox" data-setting="swapSides" /> <span>Swap control sides</span></label>
+              <label class="toggle-row" id="row-vibration"><input type="checkbox" data-setting="vibration" /> <span>Vibration</span></label>
+            </section>
+            <section>
+              <h3>Sound</h3>
+              <label class="slider-row"><span>Overall</span><input type="range" min="0" max="1" step="0.05" data-setting="volume" /></label>
+              <label class="slider-row"><span>Music</span><input type="range" min="0" max="1" step="0.05" data-setting="musicVolume" /></label>
+              <label class="slider-row"><span>Engines</span><input type="range" min="0" max="1" step="0.05" data-setting="engineVolume" /></label>
+              <label class="slider-row"><span>Effects</span><input type="range" min="0" max="1" step="0.05" data-setting="effectsVolume" /></label>
+            </section>
+            <section>
+              <h3>Graphics</h3>
+              <div class="segmented" data-setting="graphics" aria-label="Graphics quality">
+                <button data-value="auto" id="graphics-auto">Auto</button>
+                <button data-value="low">Low</button>
+                <button data-value="medium">Medium</button>
+                <button data-value="high">High</button>
+              </div>
+              <label class="toggle-row"><input type="checkbox" data-setting="reduceEffects" /> <span>Reduce effects (shake, slow motion, speed lines)</span></label>
+              <label class="toggle-row"><input type="checkbox" data-setting="showFps" /> <span>Show FPS</span></label>
+            </section>
+            <section>
+              <h3>Playing offline</h3>
+              <p class="note" id="offline-text">Checking…</p>
+              <i class="bar" id="offline-bar" hidden><i></i></i>
+              <button id="offline-get" class="btn-line" hidden><i data-icon="download"></i><span>Download everything</span></button>
+            </section>
           </div>
-          <h3>Players</h3>
-          <p class="note">Each player has their own cars, stars and badges. <b>Little Driver</b> keeps the car on the road, rescues it when stuck, skips knockout races and makes rivals easier. Removing a player deletes their progress.</p>
-          <div class="gu-profiles" id="gu-profiles"></div>
-          <h3>Races</h3>
-          <button id="gu-races" class="btn">Open the full race list</button>
-          <h3>Controls</h3>
-          <div class="segmented" data-setting="controlScheme">
-            <button data-value="buttons">Buttons</button>
-            <button data-value="wheel">Wheel</button>
-            <button data-value="tilt">Tilt</button>
-          </div>
-          <label class="slider-row">
-            <span>Steering sensitivity</span>
-            <input type="range" min="0.5" max="1.5" step="0.05" data-setting="steerSensitivity" />
-          </label>
-          <div class="tilt-only row-inline">
-            <button id="btn-calibrate" class="btn">Calibrate tilt</button>
-            <small>Hold the device how you like to play, then tap.</small>
-          </div>
-          <label class="toggle-row"><input type="checkbox" data-setting="autoAccelerate" /> <span>Auto-accelerate</span></label>
-          <div class="segmented" data-setting="buttonSize" aria-label="Button size">
-            <button data-value="s">Small buttons</button>
-            <button data-value="m">Medium</button>
-            <button data-value="l">Large</button>
-          </div>
-          <label class="toggle-row"><input type="checkbox" data-setting="swapSides" /> <span>Swap control sides</span></label>
-          <label class="toggle-row" id="row-vibration"><input type="checkbox" data-setting="vibration" /> <span>Vibration</span></label>
-
-          <h3>Sound &amp; graphics</h3>
-          <label class="slider-row">
-            <span>Volume</span>
-            <input type="range" min="0" max="1" step="0.05" data-setting="volume" />
-          </label>
-          <div class="segmented" data-setting="graphics" aria-label="Graphics quality">
-            <button data-value="auto" id="graphics-auto">Auto</button>
-            <button data-value="low">Low</button>
-            <button data-value="medium">Medium</button>
-            <button data-value="high">High</button>
-          </div>
-          <label class="toggle-row"><input type="checkbox" data-setting="reduceEffects" /> <span>Reduce effects (shake, speed lines)</span></label>
-          <label class="toggle-row"><input type="checkbox" data-setting="showFps" /> <span>Show FPS</span></label>
         </div>
       </section>
 
-      <!-- "Badge earned" pop-ups show over every screen. -->
+      <!-- Loading a world -->
+      <section id="screen-loading" class="screen screen-loading" hidden>
+        <div class="loading-art" id="loading-art" aria-hidden="true"></div>
+        <div class="loading-info">
+          <small id="loading-kicker"></small>
+          <h2 id="loading-title"></h2>
+          <p id="loading-tip"></p>
+          <i class="bar wide"><i></i></i>
+        </div>
+      </section>
+
+      <!-- The game was opened again somewhere else -->
+      <div id="other-tab" class="screen screen-dim screen-other" hidden>
+        <div class="panel">
+          <h2>Playing in another tab</h2>
+          <p>Pocket Racers is open somewhere else on this device. Only one can save at a time.</p>
+          <button id="other-tab-play" class="btn-main"><i data-icon="play"></i><span>Play here</span></button>
+        </div>
+      </div>
+
+      <!-- Trophy, challenge and record notices show over every screen. -->
       <div id="badge-pops" class="badge-pops" aria-live="polite"></div>
 
       <!-- Phones and tablets play in landscape only. -->

@@ -407,6 +407,10 @@ export function installWorldRendering(Renderer3D) {
     // precise however far the car has driven. It moves in 1000 m steps: the
     // ground's detail texture (0.29 and 0.023 repeats per metre) lines up
     // exactly across a step, so nothing visibly jumps.
+    if (this.debugCamera) {
+      eye.splice(0, 3, ...this.debugCamera.eye);
+      tgt.splice(0, 3, ...this.debugCamera.target);
+    }
     const O = this.origin;
     O[0] = Math.round(eye[0] / 1000) * 1000;
     O[1] = 0;

@@ -3,6 +3,7 @@
 
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, ACHIEVEMENT_STATS } from '../data/achievements.js';
 import { ANIMAL_BY_ID } from '../data/animals.js';
+import { WORLD_TRACK_BY_ID } from '../data/worlds/index.js';
 
 const KEY = 'pocketracers.achievements';
 const VERSION = 1;
@@ -13,7 +14,7 @@ export function sanitizeAchievements(raw) {
   if (raw.stats && typeof raw.stats === 'object') {
     for (const k of ACHIEVEMENT_STATS) if (Number.isFinite(raw.stats[k]) && raw.stats[k] > 0) a.stats[k] = raw.stats[k];
   }
-  if (Array.isArray(raw.maps)) a.maps = raw.maps.filter((m) => typeof m === 'string' && m.length < 40).slice(0, 20);
+  if (Array.isArray(raw.maps)) a.maps = raw.maps.filter((m) => typeof m === 'string' && m.length < 40).slice(0, 60);
   if (Array.isArray(raw.animals)) a.animals = raw.animals.filter((id, i, l) => ANIMAL_BY_ID[id] && l.indexOf(id) === i);
   if (Array.isArray(raw.earned)) a.earned = raw.earned.filter((id, i, l) => ACHIEVEMENT_BY_ID[id] && l.indexOf(id) === i);
   return a;
@@ -74,7 +75,9 @@ export class Achievements {
   visitMap(id) {
     if (this.state.maps.includes(id)) return;
     this.state.maps.push(id);
-    this.max('maps', this.state.maps.length);
+    const worlds = this.state.maps.filter((m) => WORLD_TRACK_BY_ID[m]).length;
+    this.max('maps', this.state.maps.length - worlds);
+    this.max('layouts', worlds);
   }
 
   found(id) {

@@ -320,6 +320,7 @@ if (section('players')) {
     const [a, b] = q.split('+').map(Number);
     for (const d of String(a + b)) await page.click(`#gate-keys [data-key="${d}"]`);
     await page.click('[data-profile=panda]');
+    await page.click('[data-skill=little]');
     await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
     assert.equal(await pts(), 0);
     await page.reload();
@@ -358,6 +359,7 @@ if (section('players')) {
     const [a, b] = q.split('+').map(Number);
     for (const d of String(a + b)) await page.click(`#gate-keys [data-key="${d}"]`);
     await page.click('[data-profile=unicorn]');
+    await page.click('[data-skill=little]');
     await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
     assert.equal(await page.evaluate(() => window.__pocketRacers.profiles.current), 'unicorn');
     assert.equal(await pts(), 0);

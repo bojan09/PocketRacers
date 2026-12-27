@@ -1,10 +1,10 @@
-// Screens around the home menu: "Who's playing?", the picture map picker,
-// the grown-up lock and the grown-up settings panel.
+// Screens around the home menu: the home header, "Who's playing?", the picture
+// map picker, the grown-up lock and the settings.
 
 import { AVATARS, MAX_PROFILES } from '../core/profiles.js';
-import { TRACKS, TRACK_ART } from '../data/tracks/index.js';
-
-const $ = (id) => document.getElementById(id);
+import { TRACKS } from '../data/tracks/index.js';
+import { icon, el } from './icons.js';
+import { $, credits, setArt } from './parts.js';
 
 function avatarEl(id, tag = 'span') {
   const el = document.createElement(tag);
@@ -14,7 +14,33 @@ function avatarEl(id, tag = 'span') {
   return el;
 }
 
-/** Big animal buttons. In "new" mode it shows the animals still free. */
+/** Everything on the home screen that changes: player, level, next race. */
+export function updateHome({ profile, player, progress, achievements, car, next, nextWhere, worldsOpen, daily, dayOpen }) {
+  const a = AVATARS[profile];
+  $('home-avatar').textContent = a ? a.icon : '';
+  $('home-avatar').style.setProperty('--c', a ? a.color : '#98a5ba');
+  $('home-level').textContent = `Level ${player.level}`;
+  $('home-xp-bar').style.width = `${player.levelProgress * 100}%`;
+  $('title-bank').innerHTML = `${icon('coin')}<span>${credits(progress.points)}</span>`;
+  $('title-badges').textContent = String(achievements.count);
+  $('title-car').textContent = car;
+  $('home-next').textContent = `${next}${nextWhere ? ` · ${nextWhere}` : ''}`;
+  $('home-worlds').textContent = `${worldsOpen} of 10 open`;
+  const left = daily.daily.length - daily.done;
+  $('home-today').textContent = left ? `${daily.done} of ${daily.daily.length} done` : dayOpen ? 'Event of the day' : 'All done today';
+  $('btn-today').classList.toggle('fresh', dayOpen || left > 0);
+}
+
+/** What a new player can say about their driving: [id, icon, name, what it means]. */
+const SKILLS = [
+  ['little', 'heart', 'Little Driver', 'Steering help, gentle rivals'],
+  ['racer', 'flag', 'Racer', 'No help, full challenge'],
+];
+
+/**
+ * Big animal buttons. In "new" mode it shows the animals still free, then
+ * asks how much help the new player wants.
+ */
 export class ProfilesScreen {
   constructor({ profiles, onPick, onAdd, sound }) {
     Object.assign(this, { profiles, onPick, onAdd, sound });
@@ -31,11 +57,21 @@ export class ProfilesScreen {
     this.root.hidden = true;
   }
 
+  askSkill(id) {
+    $('profiles-title').textContent = 'How do you drive?';
+    $('profile-row').replaceChildren(
+      ...SKILLS.map(([skill, ic, name, text]) =>
+        el('button', { class: 'skill', 'data-skill': skill, onclick: () => { this.sound('open'); this.onAdd(id, skill === 'little'); } }, el('span', { class: 'mode', html: icon(ic) }), el('b', { text: name }), el('small', { text })),
+      ),
+      el('p', { class: 'note', text: 'You can change this in the settings.' }),
+    );
+  }
+
   render() {
     const P = this.profiles;
     const row = $('profile-row');
     row.textContent = '';
-    $('profiles-title').textContent = this.mode === 'new' ? 'Pick your animal!' : "Who's playing?";
+    $('profiles-title').textContent = this.mode === 'new' ? 'Pick your animal' : "Who's playing?";
     const ids = this.mode === 'new' ? P.available() : P.list;
     for (const id of ids) {
       const b = avatarEl(id, 'button');
@@ -44,7 +80,7 @@ export class ProfilesScreen {
       b.setAttribute('aria-label', id);
       b.addEventListener('click', () => {
         this.sound('open');
-        if (this.mode === 'new') this.onAdd(id);
+        if (this.mode === 'new') this.askSkill(id);
         else this.onPick(id);
       });
       row.append(b);
@@ -53,7 +89,7 @@ export class ProfilesScreen {
       // Adding a player is for grown-ups (behind the lock).
       const add = document.createElement('button');
       add.className = 'avatar big add';
-      add.textContent = '+';
+      add.innerHTML = icon('plus');
       add.setAttribute('aria-label', 'Add a player');
       add.addEventListener('click', () => {
         this.sound('tap');
@@ -63,7 +99,7 @@ export class ProfilesScreen {
     } else if (this.mode === 'new' && P.list.length) {
       const back = document.createElement('button');
       back.className = 'avatar big add';
-      back.textContent = '✕';
+      back.innerHTML = icon('close');
       back.setAttribute('aria-label', 'Cancel');
       back.addEventListener('click', () => {
         this.sound('back');
@@ -84,26 +120,23 @@ export class MapsScreen {
       sound('back');
       onBack();
     });
-    const grid = $('map-grid');
     // Open worlds first, then the race maps.
     for (const t of [...extras, ...TRACKS]) {
-      const art = t.art || TRACK_ART[t.id];
-      const b = document.createElement('button');
-      b.className = 'map-card';
-      b.dataset.map = t.id;
-      b.setAttribute('aria-label', t.name);
-      b.style.setProperty('--sky1', art.sky[0]);
-      b.style.setProperty('--sky2', art.sky[1]);
-      b.style.setProperty('--ground', art.ground);
-      b.innerHTML = '<span class="sun" aria-hidden="true"></span><span class="props" aria-hidden="true"></span><b></b>';
-      b.querySelector('.sun').textContent = art.sun;
-      b.querySelector('.props').textContent = art.icons.join('');
-      b.querySelector('b').textContent = t.name;
-      b.addEventListener('click', () => {
-        sound('open');
-        onPick(t.id);
-      });
-      grid.append(b);
+      const b = el(
+        'button',
+        {
+          class: extras.includes(t) ? 'map-card wide' : 'map-card',
+          'data-map': t.id,
+          onclick: () => {
+            sound('open');
+            onPick(t.id);
+          },
+        },
+        el('b', { text: t.name }),
+        t.note && el('small', { text: t.note }),
+      );
+      setArt(b, t.id);
+      $('map-grid').append(b);
     }
   }
 
@@ -128,7 +161,10 @@ export class Gate {
     const keys = $('gate-keys');
     for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0']) {
       const b = document.createElement('button');
-      b.textContent = k;
+      if (k === '⌫') {
+        b.innerHTML = icon('back');
+        b.setAttribute('aria-label', 'Delete');
+      } else b.textContent = k;
       b.dataset.key = k;
       b.addEventListener('click', () => this.key(k));
       keys.append(b);
@@ -203,11 +239,11 @@ export class GrownupScreen {
       row.className = 'gu-player';
       row.append(avatarEl(id));
       const ld = document.createElement('button');
-      ld.className = 'btn ld';
+      ld.className = 'btn-line ld';
       ld.dataset.littleDriver = id;
       const on = this.profiles.littleDriver(id);
       ld.setAttribute('aria-pressed', String(on));
-      ld.textContent = on ? '🛟 Little Driver: on' : '🛟 Little Driver: off';
+      ld.innerHTML = `${icon(on ? 'check' : 'close')}<span>Little Driver: ${on ? 'on' : 'off'}</span>`;
       ld.addEventListener('click', () => {
         this.sound('tap');
         this.onLittleDriver(id, !on);
@@ -215,7 +251,7 @@ export class GrownupScreen {
       });
       row.append(ld);
       const del = document.createElement('button');
-      del.className = 'btn';
+      del.className = 'btn-line';
       del.textContent = 'Remove';
       del.dataset.remove = id;
       del.addEventListener('click', () => {
@@ -234,9 +270,9 @@ export class GrownupScreen {
     }
     if (this.profiles.list.length < MAX_PROFILES) {
       const add = document.createElement('button');
-      add.className = 'btn';
+      add.className = 'btn-line';
       add.id = 'gu-add';
-      add.textContent = '+ Add a player';
+      add.innerHTML = `${icon('plus')}<span>Add a player</span>`;
       add.addEventListener('click', () => {
         this.sound('open');
         this.onAdd();

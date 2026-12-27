@@ -11,6 +11,7 @@
     "fleet": "node tools/fleet-meta.mjs",
     "layouts": "node tools/layout-meta.mjs",
     "thumbs": "node tools/thumbs.mjs",
+    "art": "node tools/worldart.mjs",
     "sw": "node tools/precache.mjs"
   }
 }

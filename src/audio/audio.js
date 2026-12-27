@@ -1,15 +1,39 @@
-// Game audio (Web Audio API). Engine: recorded loops when present
-// (assets/audio/engine/), otherwise a synthesised engine; effects are
-// synthesised. The context is created/resumed only after a user gesture, as
-// mobile browsers require.
+// Game audio (Web Audio API). Everything is synthesised, except engines
+// with recorded loops (assets/audio/engine/). Four levels feed the output:
+//   music | engine | effects (with the ambience under them)  ->  master
+// The context is created and resumed only after a user gesture, as mobile
+// browsers require.
 
 import { Gearbox, EngineSampler, ENGINE_PROFILES } from './engine.js';
 import { voiceVariant } from './engineSynth.js';
+import { Music } from './music.js';
+import { Ambience } from './ambience.js';
+import { WORLD_BY_ID } from '../data/worlds/index.js';
+
+/** Horns by vehicle family: two notes, or a tune. */
+const HORNS = {
+  truck: { notes: [[196, 247]] },
+  heavy: { notes: [[262, 330]] },
+  bike: { notes: [[587, 740]], len: 0.16 },
+  vintage: { notes: [[349, 349], [277, 277]], len: 0.2 },
+  hyper: { notes: [[440, 659]], len: 0.3 },
+  odd: { notes: [[523, 523], [659, 659], [784, 784], [659, 659]], len: 0.11 },
+  car: { notes: [[392, 494]] },
+};
+const HORN_OF = { truck: 'truck', rig: 'truck', bus: 'truck', tractor: 'heavy', monster: 'heavy', pickup: 'heavy', offroad: 'heavy', bike: 'bike', city: 'bike', vintage: 'vintage', classic: 'vintage', race: 'hyper', hypercar: 'hyper', concept: 'hyper', experimental: 'hyper', oddball: 'odd' };
+const MENU_MUSIC = 0.8;
+const PAUSED_MUSIC = 0.4;
+/** The classic circuits borrow the songs and places that suit them. */
+const CLASSIC_SONGS = { 'desert-canyon': 'western', 'snowy-peaks': 'alpine', 'night-city': 'neon', 'tropical-coast': 'island', 'candy-land': 'retro', 'dino-valley': 'volcano', 'moon-base': 'space', island: 'island' };
+const CLASSIC_PLACES = { 'desert-canyon': 'wind', 'snowy-peaks': 'mountain', 'night-city': 'city', 'tropical-coast': 'beach', 'moon-base': 'space', island: 'beach' };
 
 export class GameAudio {
   constructor() {
     this.ctx = null;
-    this.volume = 0.7;
+    this.mix = { all: 0.7, music: 0.6, engine: 0.8, effects: 0.9 };
+    this.duck = MENU_MUSIC;
+    this.song = 'menu';
+    this.place = null;
     this.ready = false;
     this.engineId = 'flat6';
   }
@@ -26,7 +50,7 @@ export class GameAudio {
     this.drive.curve = driveCurve(P.drive);
     this.sampler?.dispose();
     this.useSamples = false;
-    this.sampler = new EngineSampler(this.ctx, this.master, 'assets/audio/engine/');
+    this.sampler = new EngineSampler(this.ctx, this.engineBus, 'assets/audio/engine/');
     const sampler = this.sampler;
     sampler.load(this.engineId).then((ok) => {
       if (sampler === this.sampler) this.useSamples = ok;
@@ -56,9 +80,19 @@ export class GameAudio {
 
   build() {
     const ac = this.ctx;
-    this.master = ac.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(ac.destination);
+    // A limiter keeps a busy moment from clipping.
+    const limit = ac.createDynamicsCompressor();
+    limit.threshold.value = -8;
+    limit.ratio.value = 8;
+    limit.attack.value = 0.004;
+    limit.connect(ac.destination);
+    this.out = ac.createGain();
+    this.out.connect(limit);
+    for (const k of ['musicBus', 'engineBus', 'master']) {
+      this[k] = ac.createGain();
+      this[k].connect(this.out);
+    }
+    this.applyMix(0);
 
     // Modelled engine (engineSynth.js) in an AudioWorklet; until it has
     // loaded, or where worklets are missing, the simple synth below plays.
@@ -68,7 +102,7 @@ export class GameAudio {
         .addModule(new URL('./engineWorklet.js', import.meta.url))
         .then(() => {
           const node = new AudioWorkletNode(ac, 'pocket-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
-          node.connect(this.master);
+          node.connect(this.engineBus);
           this.engineNode = node;
           this.engineParams = ['rpm', 'throttle', 'gain', 'rpmFrac'].reduce((o, k) => ((o[k] = node.parameters.get(k)), o), {});
           this.postEngine();
@@ -113,7 +147,7 @@ export class GameAudio {
     this.osc1.connect(mixIn);
     this.osc2.connect(g2).connect(mixIn);
     this.osc3.connect(g3).connect(mixIn);
-    mixIn.connect(drive).connect(this.engineFilter).connect(this.engineGain).connect(this.master);
+    mixIn.connect(drive).connect(this.engineFilter).connect(this.engineGain).connect(this.engineBus);
     for (const o of [this.osc1, this.osc2, this.osc3]) o.start();
 
     // Turbo whistle (diesel trucks).
@@ -121,7 +155,7 @@ export class GameAudio {
     this.whistle.type = 'sine';
     this.whistleGain = ac.createGain();
     this.whistleGain.gain.value = 0;
-    this.whistle.connect(this.whistleGain).connect(this.master);
+    this.whistle.connect(this.whistleGain).connect(this.engineBus);
     this.whistle.start();
     this.lastThrottle = 0;
 
@@ -134,7 +168,23 @@ export class GameAudio {
     this.nitroGain = this.loopNoise('bandpass', 1800, 0.8);
     this.skidGain = this.loopNoise('bandpass', 900, 3);
     this.scrapeGain = this.loopNoise('highpass', 3000, 1);
+    // Tyres squeal above the scrub when a drift is held.
+    this.squeal = ac.createOscillator();
+    this.squeal.type = 'sawtooth';
+    this.squealGain = ac.createGain();
+    this.squealGain.gain.value = 0;
+    const sq = ac.createBiquadFilter();
+    sq.type = 'bandpass';
+    sq.frequency.value = 1300;
+    sq.Q.value = 6;
+    this.squeal.connect(sq).connect(this.squealGain).connect(this.master);
+    this.squeal.start();
+    this.windGain = this.loopNoise('bandpass', 700, 0.5);
+
+    this.music = new Music(ac, this.musicBus, this.noiseBuf);
+    this.ambience = new Ambience(ac, this.master, this.noiseBuf);
     this.setEngine(this.engineId);
+    this.playScene();
   }
 
   loopNoise(type, freq, q) {
@@ -153,17 +203,60 @@ export class GameAudio {
     return g;
   }
 
-  setVolume(v) {
-    this.volume = v;
-    if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  /** Volumes from 0 to 1: { all, music, engine, effects }. */
+  setMix(mix) {
+    this.mix = mix;
+    if (this.ctx) this.applyMix(0.05);
+  }
+
+  applyMix(ease) {
+    const { all, music, engine, effects } = this.mix;
+    const set = (node, v) => (ease ? node.gain.setTargetAtTime(v, this.ctx.currentTime, ease) : (node.gain.value = v));
+    set(this.out, all);
+    // Levels chosen so the engine sits over the music at the defaults.
+    set(this.musicBus, music * this.duck * 0.9);
+    set(this.engineBus, engine * 1.25);
+    set(this.master, effects * 1.1);
+  }
+
+  /**
+   * What is going on: 'menu', 'race' (with a track definition, or the id of
+   * an open world) or 'results'. Picks the music and the ambience.
+   */
+  scene(name, place = null) {
+    if (name === 'race') {
+      const w = place.world && WORLD_BY_ID[place.world];
+      this.song = w ? w.music : CLASSIC_SONGS[place.id] || 'drive';
+      this.place = w ? w.ambience : CLASSIC_PLACES[place.id] || 'country';
+    } else if (name === 'menu') {
+      this.song = 'menu';
+      this.place = null;
+      if (this.ctx) this.quiet();
+    }
+    this.duck = name === 'race' ? 1 : name === 'results' ? 0.55 : MENU_MUSIC;
+    this.playScene();
+  }
+
+  playScene() {
+    if (!this.ctx) return;
+    this.applyMix(0.3);
+    this.music.play(this.mix.music > 0 || this.mix.all > 0 ? this.song : null);
+    this.ambience.play(this.place);
+  }
+
+  /** Back to driving after a pause. */
+  resume() {
+    this.duck = 1;
+    if (this.ctx) this.applyMix(0.2);
+  }
+
+  /** The app came back to the front. */
+  wake() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   suspend() {
     if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
-  }
-
-  resume() {
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   /** Turbo blow-off hiss plus a few exhaust crackles. */
@@ -190,12 +283,14 @@ export class GameAudio {
     }
   }
 
-  /** Silence continuous sounds (pause menu). */
+  /** Pause: continuous sounds stop and the music drops back. */
   quiet() {
+    this.duck = PAUSED_MUSIC;
     if (!this.ctx) return;
+    this.applyMix(0.15);
     this.sampler?.silence();
     const t = this.ctx.currentTime;
-    for (const g of [this.engineGain, this.nitroGain, this.skidGain, this.scrapeGain, this.whistleGain, this.beepGain]) g.gain.setTargetAtTime(0, t, 0.05);
+    for (const g of [this.engineGain, this.nitroGain, this.skidGain, this.scrapeGain, this.whistleGain, this.beepGain, this.squealGain, this.windGain]) g.gain.setTargetAtTime(0, t, 0.05);
     this.engineParams?.gain.setTargetAtTime(0, t, 0.05);
   }
 
@@ -254,37 +349,139 @@ export class GameAudio {
       }
     }
     this.nitroGain.gain.setTargetAtTime(player.nitro ? 0.22 : 0, t, 0.06);
+    const drift = Math.abs(player.driftAngle || 0);
     this.skidGain.gain.setTargetAtTime(player.sliding ? 0.18 : 0, t, 0.05);
+    this.squealGain.gain.setTargetAtTime(player.sliding && !player.offroad ? 0.03 + drift * 0.12 : 0, t, 0.05);
+    this.squeal.frequency.setTargetAtTime(560 + sp * 260 + drift * 200, t, 0.08);
+    // Air rushing past, felt mostly near top speed.
+    this.windGain.gain.setTargetAtTime(Math.max(0, sp - 0.45) * 0.16 + (player.airborne ? 0.05 : 0), t, 0.15);
     this.scrapeGain.gain.setTargetAtTime(player.scraping ? 0.12 : 0, t, 0.04);
   }
 
   onEvent(e) {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    if (e.type === 'hit' || e.type === 'bump') this.thump(Math.max(0.25, Math.min(1, e.strength)));
-    else if (e.type === 'lap') this.chime(e.best);
-    else if (e.type === 'land') this.thump(0.25 + e.strength * 0.6);
-    else if (e.type === 'takeoff') this.whoosh(300, 1400, 0.35, 0.18);
-    else if (e.type === 'boost') this.boost();
-    else if (e.type === 'super') this.superBoost();
-    else if (e.type === 'superReady') this.chime(true);
-    else if (e.type === 'animal') this.ui(e.first ? 'buy' : 'open');
-    else if (e.type === 'flagStart') this.chime(true);
-    else if (e.type === 'gate') this.blip(1046, 1);
-    else if (e.type === 'flagFinish') this.fanfare(4 - e.stars);
-    else if (e.type === 'flagLost') this.ui('nope');
-    else if (e.type === 'finish' && e.place <= 3) this.fanfare(e.place);
-    else if (e.type === 'score') {
-      if (e.kind === 'star') this.blip(1320, e.combo);
-      else if (e.kind === 'nearMiss') this.whoosh(500, 2600, 0.4, 0.3);
-      else if (e.kind === 'smash') this.clack();
-      else if (e.kind === 'knock') this.thump(0.6);
-      else if (e.kind === 'prop') {
-        this.thump(0.5);
-        this.clack();
-      }
-      else if (e.kind === 'trick') this.comboDing(Math.max(3, e.combo + 2));
-      if (e.kind === 'jump' || e.kind === 'drift' || (e.combo >= 3 && e.kind !== 'trick')) this.comboDing(e.combo);
+    switch (e.type) {
+      case 'hit':
+      case 'bump':
+        return this.thump(Math.max(0.25, Math.min(1, e.strength)));
+      case 'countdown':
+        return e.n > 0 ? this.beep(440, 0.16, 0.12) : this.beep(880, 0.5, 0.14);
+      case 'lap':
+        return this.chime(e.best);
+      case 'finalLap':
+        this.music.push();
+        return this.chime(true);
+      case 'land':
+        return this.thump(0.25 + e.strength * 0.6);
+      case 'takeoff':
+        return this.whoosh(300, 1400, 0.35, 0.18);
+      case 'boost':
+        return this.boost();
+      case 'super':
+        return this.superBoost();
+      case 'superReady':
+      case 'flagStart':
+        return this.chime(true);
+      case 'animal':
+        return this.ui(e.first ? 'buy' : 'open');
+      case 'gate':
+        return this.blip(1046, 1);
+      case 'checkpoint':
+        this.blip(784, 1);
+        return this.blip(1046, 3);
+      case 'tick':
+        return this.beep(990, 0.06, 0.09);
+      case 'goal':
+        return this.ui('buy');
+      case 'shield':
+        return e.up ? this.ui('open') : this.ui('nope');
+      case 'racerOut':
+        return this.ui('nope');
+      case 'splash':
+        return this.whoosh(900, 2600, 0.5, 0.3);
+      case 'hazard':
+      case 'patch':
+        return this.whoosh(700, 350, 0.3, 0.16);
+      case 'shortcut':
+        return this.ui('open');
+      case 'flagFinish':
+        return this.fanfare(4 - e.stars);
+      case 'flagLost':
+        return this.ui('nope');
+      case 'eliminated':
+        return this.ui('lose');
+      case 'finish':
+        return e.challenge ? this.ui('done') : e.place <= 3 ? this.fanfare(e.place) : this.ui('done');
+      case 'takedown':
+        return this.crash(e.racer);
+      case 'score':
+        return this.scoreSound(e);
     }
+  }
+
+  scoreSound(e) {
+    if (e.kind === 'takedown' || e.kind === 'smashup') return; // crash() has it
+    if (e.kind === 'star') this.blip(1320, e.combo);
+    else if (e.kind === 'nearMiss') this.whoosh(500, 2600, 0.4, 0.3);
+    else if (e.kind === 'smash') this.clack();
+    else if (e.kind === 'prop') {
+      this.thump(0.5);
+      this.clack();
+    } else if (e.kind === 'trick') this.comboDing(Math.max(3, e.combo + 2));
+    if (e.kind === 'jump' || e.kind === 'drift' || (e.combo >= 3 && e.kind !== 'trick')) this.comboDing(e.combo);
+  }
+
+  /** A car wrecked: impact, tearing metal and glass; deeper for a rival. */
+  crash(big) {
+    const ac = this.ctx;
+    const t = ac.currentTime;
+    this.thump(big ? 1.5 : 1);
+    this.whoosh(big ? 1300 : 1800, 240, big ? 0.7 : 0.4, big ? 0.5 : 0.35);
+    // Glass: a scatter of short high rings.
+    for (let i = 0; i < (big ? 10 : 5); i++) {
+      const at = t + 0.03 + Math.random() * 0.4;
+      const o = ac.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = 2200 + Math.random() * 3800;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.05, at);
+      g.gain.exponentialRampToValueAtTime(0.0005, at + 0.09 + Math.random() * 0.1);
+      o.connect(g).connect(this.master);
+      o.start(at);
+      o.stop(at + 0.22);
+    }
+    if (!big) return;
+    // Slow motion: the low end sags with it.
+    const o = ac.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(88, t);
+    o.frequency.exponentialRampToValueAtTime(31, t + 0.9);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.42, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 1.02);
+  }
+
+  /** A plain tone: countdown and last-seconds ticks. */
+  beep(freq, len, vol) {
+    const ac = this.ctx;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = 'square';
+    o.frequency.value = freq;
+    const f = ac.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = freq * 3;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.setValueAtTime(vol, t + len * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + len + 0.02);
   }
 
   /** Victory fanfare: ta-ta-ta-taaa (shorter for 2nd and 3rd). */
@@ -343,29 +540,32 @@ export class GameAudio {
     n.stop(t + 0.52);
   }
 
-  /** Car horn: two detuned reeds, deeper on big vehicles. */
-  honk(family) {
+  /** Car horn: two detuned reeds per note, different for each family. */
+  honk(car) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ac = this.ctx;
-    const t = ac.currentTime;
-    const pitch = family === 'truck' ? [196, 247] : family === 'monster' || family === 'pickup' ? [262, 330] : [392, 494];
-    const f = ac.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 2400;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.11, t + 0.02);
-    g.gain.setValueAtTime(0.11, t + 0.32);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-    f.connect(g).connect(this.master);
-    for (const freq of pitch) {
-      const o = ac.createOscillator();
-      o.type = 'square';
-      o.frequency.value = freq;
-      o.connect(f);
-      o.start(t);
-      o.stop(t + 0.45);
-    }
+    const horn = HORNS[HORN_OF[car.family] || 'car'];
+    const len = horn.len || 0.42;
+    horn.notes.forEach((pitch, i) => {
+      const t = ac.currentTime + i * len;
+      const f = ac.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2400;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.11, t + 0.02);
+      g.gain.setValueAtTime(0.11, t + len * 0.75);
+      g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      f.connect(g).connect(this.master);
+      pitch.forEach((freq, k) => {
+        const o = ac.createOscillator();
+        o.type = 'square';
+        o.frequency.value = freq * (k ? 1.004 : 1);
+        o.connect(f);
+        o.start(t);
+        o.stop(t + len + 0.03);
+      });
+    });
   }
 
   /** Bright two-note pickup, a little higher with each combo step. */
@@ -542,7 +742,8 @@ export class GameAudio {
 
   /**
    * Menu sounds that carry meaning without reading: 'back', 'nope' (locked
-   * or not enough stars), 'buy' (unlock/upgrade) and 'open'.
+   * or too expensive), 'buy' (unlock or upgrade), 'open', 'badge', 'reward'
+   * (level or vehicle won) and how a run ended: 'win', 'done', 'lose'.
    */
   ui(kind) {
     if (!this.ctx || this.ctx.state !== 'running') return;
@@ -552,6 +753,11 @@ export class GameAudio {
       buy: { type: 'triangle', notes: [523, 659, 784, 1047, 1319], step: 0.065, len: 0.25, vol: 0.14 },
       random: { type: 'square', notes: [392, 587, 440, 740, 988], step: 0.05, len: 0.07, vol: 0.045 },
       open: { type: 'triangle', notes: [520, 780], step: 0.06, len: 0.1, vol: 0.12 },
+      badge: { type: 'triangle', notes: [784, 988, 1175, 1568], step: 0.075, len: 0.28, vol: 0.13 },
+      reward: { type: 'square', notes: [392, 523, 659, 784, 659, 784, 1047], step: 0.09, len: 0.24, vol: 0.055 },
+      win: { type: 'square', notes: [523, 659, 784, 1047], step: 0.12, len: 0.32, vol: 0.055 },
+      done: { type: 'triangle', notes: [523, 659, 523], step: 0.12, len: 0.24, vol: 0.12 },
+      lose: { type: 'triangle', notes: [440, 370, 311, 233], step: 0.15, len: 0.28, vol: 0.13 },
     };
     const sd = SOUNDS[kind];
     if (!sd) return this.click();

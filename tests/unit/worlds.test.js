@@ -8,7 +8,7 @@ import { TRACKS } from '../../src/data/tracks/index.js';
 import { TOKENS_PER_TRACK } from '../../src/world/layoutFeatures.js';
 import { TOKENS_PER_WORLD, WORLD_PRIZES } from '../../src/data/unlocks.js';
 import { HAZARDS, PATCHES } from '../../src/world/hazards.js';
-import { buildTrack3D } from '../../src/world/track3d.js';
+import { buildTrack3D, makeFrame } from '../../src/world/track3d.js';
 import { parseGlb } from '../../src/gl/glb.js';
 import { DrivingSession } from '../../src/sim/session.js';
 import { Race } from '../../src/sim/race.js';
@@ -73,6 +73,22 @@ test('layouts: length, ramps, hazards, tokens and shortcuts', () => {
     for (const s of T.segments) assert.ok(s.pos.every(Number.isFinite) && Math.abs(s.slope) < 0.32, `${d.id} slope ${s.slope} at ${s.index}`);
   }
   for (const w of WORLDS) assert.ok(tracksOf(w.id).some((d) => d.routes.length), `${w.id} has a shortcut`);
+});
+
+test('no road or shortcut lies under the water', () => {
+  for (const d of [...TRACKS, ...WORLD_TRACKS]) {
+    if (d.waterLevel === undefined) continue;
+    const T = trackOf(d);
+    const f = makeFrame();
+    for (let route = 0; route <= T.routes.length; route++) {
+      const r = T.routes[route - 1];
+      const from = r ? r.i0 : 0;
+      for (let i = 0; i < (r ? r.n : T.count); i += 2) {
+        T.frame(((from + i) % T.count) * T.segmentLength, 0, f, route);
+        assert.ok(f.pos[1] > d.waterLevel + 0.3, `${d.id} route ${route} is ${(d.waterLevel - f.pos[1]).toFixed(1)} m under water at ${i}`);
+      }
+    }
+  }
 });
 
 test('scenery stays off the roads', () => {

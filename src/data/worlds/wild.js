@@ -191,7 +191,7 @@ export const alpineLegends = {
     grass: '#5a9a44', grassAlt: '#4c8a3c', dryGrass: '#86a850', hills: '#5a9a44', rockFace: '#7c7f86', mountains: '#7a8ea8', snow: '#ffffff', water: '#3a8fb8',
     road: '#565a62', roadAlt: '#5d626a', shoulder: '#a8a490', lane: '#ffffff', rumbleA: '#d62839', rumbleB: '#ffffff', rail: '#c9ced6', railPost: '#7a808a', tunnel: '#74777d', tunnelLight: '#ffe0a0',
   },
-  waterLevel: 1,
+  waterLevel: -1.6,
   env: { hills: 74, hillBase: 14, bumps: 5, rim: 130, tufts: 'grass', snowLine: 46, weather: 'none' },
   look: { wind: [0.8, 0.3, 0.7] },
   style: { tunnel: 'rock', rail: 'metal', deck: '#9a9a98' },

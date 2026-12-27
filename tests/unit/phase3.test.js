@@ -91,7 +91,7 @@ test('offline: sw.js lists every shipped file and is up to date', async () => {
   const sw = await buildServiceWorker();
   assert.equal(sw.current, sw.source, 'sw.js is stale: run `npm run sw`');
   for (const f of sw.files) if (f !== './') assert.ok(existsSync(new URL(`../../${f}`, import.meta.url)), f);
-  for (const f of ['src/main.js', 'styles/main.css', 'manifest.webmanifest', 'icons/icon-192.png']) assert.ok(sw.files.includes(f), f);
+  for (const f of ['src/main.js', 'styles/screens.css', 'manifest.webmanifest', 'icons/icon-192.png']) assert.ok(sw.files.includes(f), f);
   // Models and pictures are content: downloaded on demand, never half-listed.
   for (const f of Object.keys(sw.packs)) {
     assert.ok(existsSync(new URL(`../../${f}`, import.meta.url)), f);

@@ -217,7 +217,7 @@ npm run test:e2e       # headless mobile Chromium, real multi-touch (needs Playw
 
 ```
 index.html             app shell, HUD, touch controls, menus
-styles/main.css        interface styles (mobile-first, safe areas)
+styles/*.css        interface styles (mobile-first, safe areas)
 src/main.js            bootstrap + screen flow
 src/core/              fixed-timestep loop, settings, points wallet, garage save
 src/data/              vehicle families + roster, traffic, events, tracks/ (one file per map)

@@ -306,7 +306,7 @@ export class GarageScreen {
     $('garage-family').innerHTML = '';
     $('garage-family').append(el('em', { text: v.rarity, style: { '--rarity': RARITY_COLOURS[v.rarity] } }), labelOf(v.family));
     $('garage-blurb').textContent = [v.blurb, v.best && `Best at: ${v.best.toLowerCase()}.`].filter(Boolean).join(' ');
-    $('garage-bank').innerHTML = `${icon('star')}<b>${this.progress.points.toLocaleString('en')}</b>`;
+    $('garage-bank').innerHTML = `${icon('coin')}<b>${this.progress.points.toLocaleString('en')}</b>`;
     const fav = this.player.isFavourite(v.id);
     $('garage-fav').setAttribute('aria-pressed', String(fav));
 

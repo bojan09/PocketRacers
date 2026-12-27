@@ -1,26 +1,36 @@
-// Badges screen (every achievement with its progress) and the "badge
-// earned" pop-ups, which can appear over any screen.
+// Trophies: badges with their progress, the sticker book of hidden animals
+// and personal records. Also the notices that slide in over any screen.
 
+import { icon, el } from './icons.js';
+import { $, bar, credits, MEDALS, seg } from './parts.js';
+import { formatTime } from './hud.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
 import { ANIMALS } from '../data/animals.js';
-import { TRACKS, TRACK_ART } from '../data/tracks/index.js';
+import { TRACKS, TRACK_ART, TRACK_BY_ID } from '../data/tracks/index.js';
+import { MODES, isChallenge } from '../data/modes.js';
+import { CUPS } from '../data/championships.js';
+import { WORLDS } from '../data/worlds/index.js';
+import { TOTAL_STARS } from '../core/career.js';
 
-const $ = (id) => document.getElementById(id);
-const fmt = (n) => (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1));
+const fmt = (n) => (Number.isInteger(n) ? n.toLocaleString('en') : n.toFixed(1));
 
 export class BadgesScreen {
-  constructor({ achievements, onBack, click }) {
-    Object.assign(this, { achievements, onBack, click });
+  /** @param o {achievements, player, career, records, garage, room, onBack, click} */
+  constructor(o) {
+    Object.assign(this, o);
     this.root = $('screen-badges');
     this.pops = $('badge-pops');
+    this.tab = 'badges';
+    this.waiting = [];
     $('badges-back').addEventListener('click', () => {
-      click();
-      onBack();
+      this.click();
+      this.onBack();
     });
   }
 
-  open() {
+  open(tab = 'badges') {
     this.render();
+    this.show(tab);
     this.root.hidden = false;
   }
 
@@ -28,29 +38,36 @@ export class BadgesScreen {
     this.root.hidden = true;
   }
 
-  get label() {
-    return `${this.achievements.count} / ${ACHIEVEMENTS.length}`;
+  show(tab) {
+    this.tab = tab;
+    $('badges-tabs').replaceWith(
+      el('div', { id: 'badges-tabs', class: 'seg-slot' }, seg([['badges', 'Badges'], ['stickers', 'Stickers'], ['records', 'Records']], tab, (v) => {
+        this.click();
+        this.show(v);
+      })),
+    );
+    for (const b of $('badges-body').children) b.hidden = b.dataset.body !== tab;
+    $('badges-body').scrollTop = 0;
   }
 
   render() {
     const A = this.achievements;
-    $('badges-count').textContent = `🏅 ${this.label}`;
+    $('badges-count').innerHTML = `${icon('trophy')} ${A.count}/${ACHIEVEMENTS.length}`;
     this.renderStickers();
-    const grid = $('badge-grid');
-    grid.textContent = '';
+    this.renderRecords();
     // Earned first, then the closest to being earned.
-    const list = ACHIEVEMENTS.map((a, i) => ({ a, i, got: A.earned(a.id), p: A.progress(a) })).sort((x, y) => y.got - x.got || y.p - x.p || x.i - y.i);
-    for (const { a, got, p } of list) {
-      const card = document.createElement('div');
-      card.className = got ? 'badge-card earned' : 'badge-card';
-      card.innerHTML = `<span class="badge-icon"></span><div><h3></h3><p></p><div class="badge-bar"><i></i></div><small></small></div>`;
-      card.querySelector('.badge-icon').textContent = a.icon;
-      card.querySelector('h3').textContent = a.name;
-      card.querySelector('p').textContent = a.desc;
-      card.querySelector('.badge-bar i').style.width = `${Math.round(p * 100)}%`;
-      card.querySelector('small').textContent = got ? `Earned! ★${a.reward.toLocaleString()}` : a.goal > 1 ? `${fmt(Math.min(a.goal, Math.floor(A.stat(a.stat) * 10) / 10))} / ${fmt(a.goal)} · ★${a.reward.toLocaleString()}` : `★${a.reward.toLocaleString()}`;
-      grid.append(card);
-    }
+    const list = ACHIEVEMENTS.map((a, i) => ({ a, i, got: A.earned(a.id), p: A.progress(a) })).sort((x, y) => x.got - y.got || y.p - x.p || x.i - y.i);
+    $('badge-grid').replaceChildren(
+      ...list.map(({ a, got, p }) =>
+        el(
+          'div',
+          { class: got ? 'badge-card earned' : 'badge-card' },
+          el('span', { class: 'mode', html: icon(got ? 'check' : a.icon) }),
+          el('div', { class: 'what' }, el('b', { text: a.name }), el('small', { text: a.desc }), !got && a.goal > 1 && bar(p)),
+          el('small', { class: 'have', text: got ? 'Earned' : a.goal > 1 ? `${fmt(Math.min(a.goal, Math.floor(A.stat(a.stat) * 10) / 10))}/${fmt(a.goal)}` : '' }, !got && el('em', { text: credits(a.reward) })),
+        ),
+      ),
+    );
   }
 
   /**
@@ -58,54 +75,86 @@ export class BadgesScreen {
    * yet show as dark shapes, a hint of what to look for.
    */
   renderStickers() {
-    const book = $('sticker-book');
-    book.textContent = '';
-    for (const t of [{ id: 'island', name: 'Island' }, ...TRACKS]) {
-      const art = TRACK_ART[t.id];
-      const row = document.createElement('div');
-      row.className = 'sticker-row';
-      row.style.setProperty('--sky', `linear-gradient(${art.sky[0]}, ${art.sky[1]} 60%, ${art.ground} 60%)`);
-      const map = document.createElement('span');
-      map.className = 'sticker-map';
-      map.textContent = art.sun;
-      map.setAttribute('aria-label', t.name);
-      row.append(map);
-      for (const a of ANIMALS.filter((x) => x.map === t.id)) {
-        const got = this.achievements.found(a.id);
-        const st = document.createElement('span');
-        st.className = got ? 'sticker got' : 'sticker';
-        st.dataset.animal = a.id;
-        const icon = document.createElement('i');
-        icon.textContent = a.icon;
-        st.append(icon);
-        st.setAttribute('aria-label', got ? a.id : 'not found yet');
-        row.append(st);
-      }
-      book.append(row);
-    }
+    $('sticker-book').replaceChildren(
+      ...[{ id: 'island', name: 'Island' }, ...TRACKS].map((t) => {
+        const art = TRACK_ART[t.id];
+        return el(
+          'div',
+          { class: 'sticker-row', style: { '--c1': art.sky[0], '--c2': art.ground } },
+          el('b', { text: t.name }),
+          ANIMALS.filter((x) => x.map === t.id).map((a) => {
+            const got = this.achievements.found(a.id);
+            return el('span', { class: got ? 'sticker got' : 'sticker', 'data-animal': a.id, 'aria-label': got ? a.id : 'not found yet' }, el('i', { text: a.icon }));
+          }),
+        );
+      }),
+    );
+  }
+
+  renderRecords() {
+    const { player, career, records, garage } = this;
+    const S = player.stats;
+    const A = this.achievements;
+    const facts = [
+      ['Level', player.level],
+      ['Stars', `${career.totalStars}/${TOTAL_STARS}`],
+      ['Vehicles', garage.state.owned.length],
+      ['Races won', A.stat('wins')],
+      ['Best streak', S.bestStreak || 0],
+      ['Takedowns', A.stat('takedowns')],
+      ['Tokens', player.marked('tokens')],
+      ['Rivals beaten', `${S.rivals || 0}/${WORLDS.length}`],
+      ['Cups', `${Object.values(player.cups).filter((m) => m === 3).length}/${CUPS.length}`],
+      ['Distance', `${Math.round(A.stat('km'))} km`],
+    ];
+    const rows = Object.entries(records.runs)
+      .map(([k, r]) => ({ track: k.split('|')[0], mode: k.split('|')[1], r }))
+      .sort((a, b) => TRACK_BY_ID[a.track].name.localeCompare(TRACK_BY_ID[b.track].name) || a.mode.localeCompare(b.mode));
+    $('records-body').replaceChildren(
+      el('div', { class: 'fact-grid' }, facts.map(([k, v]) => el('div', {}, el('b', { text: fmt2(v) }), el('small', { text: k })))),
+      rows.length
+        ? el(
+            'div',
+            { class: 'record-list' },
+            rows.map(({ track, mode, r }) =>
+              el(
+                'div',
+                {},
+                el('span', { class: `mode ${MEDALS[r.medal]}`, html: icon(MODES[mode].icon) }),
+                el('span', { class: 'what' }, el('b', { text: TRACK_BY_ID[track].name }), el('small', { text: MODES[mode].name })),
+                el('b', { text: r.best ? (isChallenge(mode) ? `${credits(r.best)} ${MODES[mode].unit}` : formatTime(r.lap || r.best)) : '–' }),
+              ),
+            ),
+          )
+        : el('p', { class: 'note', text: 'Your best times and scores appear here after the first race.' }),
+    );
   }
 
   /**
-   * Celebrate a newly earned badge: a pop-up, or a chip inside `inline`
-   * (the results panel) so nothing covers the medal.
+   * A notice over any screen, or a chip inside `inline` (the results) so
+   * nothing covers the result.
    */
-  pop(a) {
+  notice({ icon: ic, kicker, text, credits: c }) {
     if (this.inline) {
-      const chip = document.createElement('span');
-      chip.className = 'badge-chip';
-      chip.textContent = `${a.icon} +★${a.reward.toLocaleString()}`;
-      chip.title = a.name;
-      this.inline.append(chip);
+      this.inline.append(el('span', { class: 'badge-chip', title: text, html: icon(ic) }, el('span', { text }), c && el('b', { text: `+${credits(c)}` })));
       return;
     }
-    while (this.pops.children.length >= 3) this.pops.firstChild.remove();
-    const el = document.createElement('div');
-    el.className = 'badge-pop';
-    el.innerHTML = `<span class="badge-icon"></span><div><small>Badge earned!</small><b></b><em></em></div>`;
-    el.querySelector('.badge-icon').textContent = a.icon;
-    el.querySelector('b').textContent = a.name;
-    el.querySelector('em').textContent = `+★${a.reward.toLocaleString()}`;
-    el.addEventListener('animationend', (e) => e.animationName === 'badge-out' && el.remove());
-    this.pops.append(el);
+    if (this.pops.children.length >= this.room()) {
+      this.waiting.push({ icon: ic, kicker, text, credits: c });
+      return;
+    }
+    const node = el('div', { class: 'badge-pop' }, el('span', { class: 'mode', html: icon(ic) }), el('div', { class: 'what' }, el('small', { text: kicker }), el('b', { text })), c && el('em', { text: `+${credits(c)}` }));
+    node.addEventListener('animationend', (e) => {
+      if (e.animationName !== 'notice-out') return;
+      node.remove();
+      while (this.waiting.length && this.pops.children.length < this.room()) this.notice(this.waiting.shift());
+    });
+    this.pops.append(node);
+  }
+
+  pop(a) {
+    this.notice({ icon: a.icon, kicker: 'Badge earned', text: a.name, credits: a.reward });
   }
 }
+
+const fmt2 = (v) => (typeof v === 'number' ? v.toLocaleString('en') : v);

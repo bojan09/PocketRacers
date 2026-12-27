@@ -18,11 +18,27 @@ import { Ghosts } from '../../src/core/ghosts.js';
 import { Player, xpForLevel, levelFor } from '../../src/core/player.js';
 import { settle, scoreCredits, SCORE_CREDITS_MAX, streakBonus, levelUpCredits } from '../../src/core/rewards.js';
 import { ICONS } from '../../src/ui/icons.js';
+import { Campaign } from '../../src/core/campaign.js';
+import { Garage } from '../../src/core/garage.js';
+import { Progress } from '../../src/core/progress.js';
+import { Achievements } from '../../src/core/achievements.js';
+import { ACHIEVEMENTS } from '../../src/data/achievements.js';
 
 const store = () => {
   const m = new Map();
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
 };
+
+/** Every store on one (in-memory) storage, wired as in the game. */
+function campaign(st = store()) {
+  const s = { store: st, career: new Career(st), records: new Records(st), player: new Player(st), progress: new Progress(st), daily: new Daily(st, () => new Date(2026, 11, 23)), achievements: new Achievements(st), garage: new Garage(st) };
+  s.daily.roll(1);
+  return { s, C: new Campaign(s) };
+}
+
+test('trophies use icons the game has', () => {
+  for (const a of ACHIEVEMENTS) assert.ok(ICONS.includes(a.icon), `${a.id}: ${a.icon}`);
+});
 
 test('sixty world events: six per world, each playable on one of its own layouts', () => {
   assert.equal(WORLD_EVENTS.length, 60);
@@ -236,4 +252,80 @@ test('a damaged player save loads as far as it is sound', () => {
   assert.deepEqual(p.tokens, {});
   assert.deepEqual(p.cupRun, { id: 'pro', round: 2, points: { You: 12 } });
   assert.deepEqual(p.favourites, ['bolt']);
+});
+
+test('campaign: a finished run settles stars, pay, levels and prizes together', () => {
+  const { C, s } = campaign();
+  assert.equal(C.nextEvent().id, 'rookie');
+  assert.equal(C.nextEvent((e) => e.id === 'rookie').id, 'trial');
+  const e = EVENTS[0];
+  const run = { event: e, car: { id: 'zippy', family: 'sports', handling: { maxSpeed: 13000 } }, score: 2000, results: { place: 1, total: 6, time: 60, bestLap: 19, standings: [] } };
+  const a = C.finish(run);
+  assert.equal(a.stars, 3);
+  assert.ok(a.credits > 1500 && a.xp > 200, `${a.credits} cr ${a.xp} xp`);
+  assert.equal(s.career.stars('rookie'), 3);
+  assert.ok(s.player.level >= 2, 'the first win reaches level 2');
+  assert.ok(C.pending.some((p) => p.kind === 'level' && p.level === 2));
+  assert.ok(C.pending.find((p) => p.level === 2).tracks.length > 0, 'level 2 opens something');
+  const points = s.progress.points;
+  assert.ok(points >= a.credits);
+  const b = C.finish(run);
+  assert.ok(b.credits < a.credits / 2, 'the same race again pays far less');
+  assert.equal(b.streak, 2);
+  assert.equal(C.finish({ ...run, results: { ...run.results, place: 4 } }).streak, 0);
+  assert.equal(s.player.stats.bestStreak, 2);
+  // Reloaded from storage, everything is still there.
+  const again = campaign(s.store).s;
+  assert.equal(again.career.stars('rookie'), 3);
+  assert.equal(again.player.xp, s.player.xp);
+  assert.equal(again.progress.points, s.progress.points);
+});
+
+test('campaign: a championship runs to its trophy and prize', () => {
+  const { C, s } = campaign();
+  const cup = CUPS.find((c) => c.id === 'pro');
+  const names = ['You', 'Ann', 'Bo'];
+  const car = { id: 'zippy', family: 'sports', handling: { maxSpeed: 13000 } };
+  let sum;
+  cup.rounds.forEach((_, i) => {
+    sum = C.finish({ event: cupEvent(cup, i), car, results: { place: 1, total: 3, time: 60, standings: names.map((name) => ({ name })) } });
+    assert.equal(sum.cup.last, i === cup.rounds.length - 1);
+    if (!sum.cup.last) assert.equal(s.player.cupRun.round, i + 1);
+  });
+  assert.equal(sum.cup.medal, 3);
+  assert.deepEqual(sum.cup.standings[0], { name: 'You', pts: 10 * cup.rounds.length });
+  assert.equal(s.player.cupRun, null);
+  assert.equal(s.player.cups.pro, 3);
+  assert.ok(s.garage.owns('voltaic'), 'gold wins the prize vehicle');
+  assert.ok(sum.lines.some((l) => l.credits >= cup.pay * 0.9));
+  assert.ok(C.pending.some((p) => p.kind === 'vehicle' && p.id === 'voltaic'));
+});
+
+test('campaign: the event of the day pays its prize once, tokens and shortcuts too', () => {
+  const { C, s } = campaign();
+  const e = { ...eventOfTheDay(new Date(2026, 11, 23)), mode: 'drift' };
+  const run = { event: e, car: { id: 'zippy', family: 'sports', handling: { maxSpeed: 13000 } }, results: { challenge: true, medal: 3, score: 9000, time: 75 } };
+  const a = C.finish(run);
+  const b = C.finish(run);
+  assert.ok(a.lines.some((l) => l.text === 'Event of the day'));
+  assert.ok(!b.lines.some((l) => l.text === 'Event of the day'));
+  assert.ok(b.credits < a.credits);
+  const p0 = s.progress.points;
+  assert.ok(C.token('neon-tokyo-1', 2) && !C.token('neon-tokyo-1', 2));
+  assert.ok(C.shortcut('neon-tokyo-1', 1) && !C.shortcut('neon-tokyo-1', 1));
+  assert.ok(s.progress.points - p0 >= 650);
+  assert.equal(C.finishRoam({ score: 0, km: 0 }).credits, 0);
+  assert.ok(C.finishRoam({ score: 8000, km: 4 }).credits === 2000);
+});
+
+test('campaign: rivals and world gates', () => {
+  const { C, s } = campaign();
+  assert.ok(C.worldOpen('tropical-paradise') && !C.worldOpen('lunar-speedway'));
+  assert.ok(C.trackOpen('sunny-valley') && !C.trackOpen('tropical-paradise-2'));
+  const rival = eventsOf('tropical-paradise')[5];
+  C.finish({ event: rival, car: { id: 'zippy', family: 'sports', handling: { maxSpeed: 13000 } }, results: { place: 1, total: 2, time: 60, standings: [] } });
+  assert.equal(s.player.feats['rival:tropical-paradise'], 1);
+  assert.equal(s.player.stats.rivals, 1);
+  s.player.addXp(1e6);
+  assert.ok(C.worldOpen('lunar-speedway') && C.trackOpen('lunar-speedway-3'));
 });
