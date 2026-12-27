@@ -35,6 +35,7 @@ jobs:
           - { script: little, sections: 'kid' }
           - { script: little, sections: 'rescue' }
           - { script: little, sections: 'wash' }
+          - { script: little, sections: 'bedtime' }
           - { script: content, sections: 'worlds-a,modes-a' }
           - { script: content, sections: 'worlds-b,modes-b' }
           - { script: content, sections: 'modes-c,modes-d,saves' }

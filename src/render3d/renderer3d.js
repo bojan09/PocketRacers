@@ -44,6 +44,8 @@ import { windmillSails, starModel, MODEL_BUILDERS } from './models.js';
 import { MeshBuilder } from '../gl/meshBuilder.js';
 import { MudMap, SIZE as MUD_SIZE, hitShape } from './mud.js';
 import { RescueScene } from './rescueScene.js';
+import { duskOf } from './dusk.js';
+import { nightcap, eyelid } from './sleeper.js';
 import { ANIMAL_MODELS } from './animals.js';
 import { ANIMALS } from '../data/animals.js';
 import { nitroColour } from '../data/vehicles.js';
@@ -131,6 +133,8 @@ export class Renderer3D {
     this.carDef = carDef;
     this.quality = QUALITY.high;
     this.reduceEffects = false;
+    this.dusk = 0; // bedtime: 0 = day, 1 = night
+    this.asleep = false; // the vehicle in the showroom
     const gl = createContext(canvas, { antialias: true });
     if (!gl) throw new Error('WebGL is not available');
     this.gl = gl;
@@ -1099,7 +1103,7 @@ export class Renderer3D {
     this.camFwd[2] = -v[10];
 
     // --- Gather cars ------------------------------------------------------
-    const pal = this.stormNow(session.time);
+    const pal = duskOf(this.stormNow(session.time), this.dusk, (this.duskPal ||= {}));
     const fogFar = pal.fogFar * this.quality.fogScale;
     const inTunnel = seg.tunnel;
     this.shadows.length = 0;
@@ -1520,7 +1524,7 @@ export class Renderer3D {
     const gl = this.gl;
     this.time += dt;
     if (!this.studio) this.studio = this.buildStudio();
-    const pal = this.studio.pal;
+    const pal = this.studioLight(this.studio.pal, (this.studioPal ||= {}));
     const a = this.player.anchors;
     const tr = this.player.trailer;
     const size = Math.max(a.length + (tr ? tr.length * 0.9 : 0), a.halfWidth * 2.2, a.height * 1.5);
@@ -1564,6 +1568,7 @@ export class Renderer3D {
     pd.m.set(carM);
     this.playerSprings.reset();
     this.springBody(pd.body, carM, this.playerSprings, a);
+    if (this.asleep) this.breathe(pd.body, dt);
     pd.droop = 0;
     pd.far = false;
     pd.spin = 0;
@@ -1597,7 +1602,7 @@ export class Renderer3D {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.BLEND);
-    this.drawSky(this.studio.hall);
+    this.drawSky(this.studioLight(this.studio.hall, (this.hallPal ||= {}), true));
     this.beginLit(eye, sm, pal);
     this.setFog(d * 1.05, d * 3.4);
     mat4.identity(this.tmp);
@@ -1606,6 +1611,7 @@ export class Renderer3D {
     mat4.rotateY(this.tmp, this.tmp, yaw);
     this.drawLit(this.studio.table, this.tmp);
     this.drawCars();
+    if (this.asleep) this.drawSleeper(pd.body);
 
     // Soft contact shadow (the only shadow on Low quality).
     this.shadows.length = 0;
@@ -1630,6 +1636,61 @@ export class Renderer3D {
     this.flash = 0;
     this.nitroFx = 0;
     this.drawOverlay(dt);
+  }
+
+  /** The showroom at bedtime: the lights go down and the roof opens to the stars. */
+  studioLight(pal, out, sky = false) {
+    const k = this.dusk;
+    if (!k) return pal;
+    Object.assign(out, pal);
+    const to = (key, c, w = k) => (out[key] = pal[key].map((v, i) => v + (c[i] - v) * w));
+    to('sun', [0.5, 0.56, 0.78]);
+    to('skyAmb', [0.2, 0.24, 0.4]);
+    to('groundAmb', [0.09, 0.1, 0.16]);
+    to('fog', [0.05, 0.07, 0.17]);
+    to('skyTop', sky ? [0.014, 0.024, 0.085] : [0.16, 0.2, 0.4]);
+    to('skyHorizon', sky ? [0.09, 0.13, 0.32] : [0.1, 0.13, 0.26]);
+    if (sky) out.stars = k;
+    return out;
+  }
+
+  /** A sleeping vehicle breathes slowly; poked, it stirs for a moment. */
+  breathe(body, dt) {
+    const N = (this.nap ||= { poke: 0 });
+    N.poke = Math.max(0, N.poke - dt * 1.1);
+    const s = Math.sin(this.time * 1.5);
+    mat4.translate(body, body, 0, 0.012 + s * 0.012 + Math.sin(N.poke * Math.PI) * 0.05, 0);
+    mat4.rotateZ(body, body, Math.sin(this.time * 1.5 - 0.6) * 0.008 + Math.sin(this.time * 22) * 0.02 * N.poke);
+  }
+
+  /** The nightcap and the closed eyes. */
+  drawSleeper(body) {
+    const { mounts: at, paint, kit } = this.carDef;
+    if (!at) return;
+    const S = (this.sleepwear ||= { cap: uploadMesh(this.gl, nightcap()) });
+    if (S.colour !== paint.body) {
+      if (S.lid) deleteMesh(this.gl, S.lid);
+      S.lid = uploadMesh(this.gl, eyelid(hexToRgb(paint.body)));
+      S.colour = paint.body;
+    }
+    const m = this.tmp;
+    const half = at.box[3];
+    const ride = this.player.anchors.ride || 0;
+    if (at.roof && !(kit?.topper && kit.topper !== 'none')) {
+      const k = clamp(half * 0.66, 0.3, 0.95);
+      mat4.translate(m, body, 0, at.roof[0] + ride - 0.03, at.roof[1]);
+      mat4.rotateZ(m, m, Math.sin(this.time * 1.5 - 1) * 0.03);
+      mat4.scale(m, m, k);
+      this.drawLit(S.cap, m);
+    }
+    if (at.lamp) {
+      const k = clamp(half * 0.52, 0.28, 0.74);
+      for (const side of [-1, 1]) {
+        mat4.translate(m, body, side * at.lamp[0], at.lamp[1] + ride, at.lamp[2] + 0.02);
+        mat4.scale(m, m, k);
+        this.drawLit(S.lid, m);
+      }
+    }
   }
 
   /** Garage stage: a dark hall with a lit turntable. */
@@ -1748,7 +1809,8 @@ export class Renderer3D {
     const now = session.time;
     const gl = this.gl;
     // At night they glow softly so they can still be spotted.
-    if (this.env.night) gl.uniform3f(this.lit.uniforms.uTint, 2.6, 2.6, 2.6);
+    const shine = 1 + 1.6 * this.dark;
+    if (this.dark) gl.uniform3f(this.lit.uniforms.uTint, shine, shine, shine);
     for (let i = 0; i < fun.animals.length; i++) {
       const a = fun.animals[i];
       const mesh = this.animalMeshes[a.id];
@@ -1771,7 +1833,7 @@ export class Renderer3D {
         this.particles.spawn('sparkle', fr.pos[0] + (r() - 0.5) * 2.4, fr.pos[1] + 0.4 + r() * 2.6, fr.pos[2] + (r() - 0.5) * 2.4, 0, 0.8, 0, 0.12, 0.7);
       }
     }
-    if (this.env.night) gl.uniform3f(this.lit.uniforms.uTint, 1, 1, 1);
+    if (this.dark) gl.uniform3f(this.lit.uniforms.uTint, 1, 1, 1);
   }
 
   getShadowMap(size) {
@@ -1890,10 +1952,15 @@ export class Renderer3D {
     return out;
   }
 
+  /** How far the lights are on: 1 on night maps, and coming on at dusk. */
+  get dark() {
+    return this.env.night ? 1 : clamp(this.dusk * 2.5 - 0.6, 0, 1);
+  }
+
   /** Light pools: neon underglow (any time) plus night headlights and lamps. */
   collectGlows(session, f) {
-    const out = this.env.night ? this.nightGlows(session, f) : (this.glowList ||= []);
-    if (!this.env.night) out.length = 0;
+    const out = this.dark ? this.nightGlows(session, f) : (this.glowList ||= []);
+    if (!this.dark) out.length = 0;
     if (this.run?.mode === 'rescue') this.rescue?.glows(out, this.time);
     if (this.player.siren && this.carDef.siren) this.sirenGlows(f, out);
     const fr = this.frame2;
@@ -1902,7 +1969,7 @@ export class Renderer3D {
       this.track.frame(p.z, p.x, fr, p.route);
       if (!this.near(fr.pos, 120)) return;
       const c = this.neonNow(anchors);
-      const k = this.env.night ? 0.9 : 0.55;
+      const k = 0.55 + 0.35 * this.dark;
       out.push({ x: fr.pos[0], y: fr.pos[1] + 0.05, z: fr.pos[2], rx: [fr.R[0] * anchors.halfWidth * 1.7, fr.R[1] * anchors.halfWidth * 1.7, fr.R[2] * anchors.halfWidth * 1.7], rz: [fr.T[0] * anchors.length * 0.62, fr.T[1] * anchors.length * 0.62, fr.T[2] * anchors.length * 0.62], r: c[0], g: c[1], b: c[2], a: k });
     };
     if (!session.player.airborne) neon(session.player, this.player.anchors);
@@ -1920,7 +1987,7 @@ export class Renderer3D {
       if (lit[i] < 0.5) return;
       const x = (i ? 1 : -1) * (A.halfWidth + 1.4);
       const y = 0.07 - (this.playerAir || 0);
-      out.push({ x: f.pos[0] + f.R[0] * x + f.U[0] * y, y: f.pos[1] + f.R[1] * x + f.U[1] * y, z: f.pos[2] + f.R[2] * x + f.U[2] * y, rx: [f.R[0] * 2.6, f.R[1] * 2.6, f.R[2] * 2.6], rz: [f.T[0] * 4, f.T[1] * 4, f.T[2] * 4], r: c[0], g: c[1], b: c[2], a: this.env.night ? 0.8 : 0.45 });
+      out.push({ x: f.pos[0] + f.R[0] * x + f.U[0] * y, y: f.pos[1] + f.R[1] * x + f.U[1] * y, z: f.pos[2] + f.R[2] * x + f.U[2] * y, rx: [f.R[0] * 2.6, f.R[1] * 2.6, f.R[2] * 2.6], rz: [f.T[0] * 4, f.T[1] * 4, f.T[2] * 4], r: c[0], g: c[1], b: c[2], a: 0.45 + 0.35 * this.dark });
     });
   }
 
@@ -1928,6 +1995,7 @@ export class Renderer3D {
   nightGlows(session, f) {
     const out = (this.glowList ||= []);
     out.length = 0;
+    const { dark } = this;
     const beam = (fr, len, width, a, col = CREAM) => {
       out.push({
         // Starts ahead of the bumper, so it never washes over the car itself.
@@ -1939,7 +2007,7 @@ export class Renderer3D {
         r: col[0],
         g: col[1] * 0.94,
         b: col[2] * 0.8,
-        a,
+        a: a * dark,
       });
     };
     const fr = this.frame2;
@@ -1972,7 +2040,14 @@ export class Renderer3D {
   cloudBillboards() {
     const drift = (this.time * 2.2) % 600;
     const out = this.cloudPuffs;
-    for (const p of out) p.x = p.baseX + drift;
+    const k = 1 - 0.86 * this.dusk;
+    for (const p of out) {
+      p.x = p.baseX + drift;
+      const c = (p.day ||= [p.r, p.g, p.b]);
+      p.r = c[0] * k;
+      p.g = c[1] * k;
+      p.b = c[2] * (k + 0.06 * this.dusk);
+    }
     return out;
   }
 

@@ -3,6 +3,7 @@
 // dropped when far behind. Reuses the renderer's sky, lighting, cars,
 // trailers, particles and shadows; only the world and camera differ.
 
+import { duskOf } from './dusk.js';
 import { uploadMesh, deleteMesh } from '../gl/gl.js';
 import { mat4, hexToRgb, transformPoint } from '../gl/math.js';
 import { clamp } from '../core/util.js';
@@ -309,7 +310,7 @@ export function installWorldRendering(Renderer3D) {
     const savedPal = this.pal;
     const savedClouds = this.cloudPuffs;
     const savedEnv = this.env;
-    this.pal = this.worldPal;
+    this.pal = duskOf(this.worldPal, this.dusk, (this.duskPal ||= {}));
     this.cloudPuffs = this.worldClouds;
     this.env = this.worldEnv;
 
@@ -504,12 +505,30 @@ export function installWorldRendering(Renderer3D) {
     }
     this.stepFireworks();
     this.particles.update(dt);
-    this.particles.build(this.camRight, this.camUp, this.shadows, this.quality.clouds ? this.cloudBillboards() : null, null, null);
+    this.particles.build(this.camRight, this.camUp, this.shadows, this.quality.clouds ? this.cloudBillboards() : null, null, this.dark ? this.worldGlows(f) : null);
     this.drawFx();
     this.drawOverlay(dt);
     this.pal = savedPal;
     this.cloudPuffs = savedClouds;
     this.env = savedEnv;
+  };
+
+  /** The headlights at dusk: a pool of light on the ground ahead. */
+  R.worldGlows = function (f) {
+    if (f.pos[1] - this.world.ground(f.pos[0], f.pos[2]) > 1.5) return null;
+    const c = this.player.anchors.lamp;
+    const [len, width] = [6, 3];
+    const at = (d) => {
+      const x = f.pos[0] + f.T[0] * d;
+      const z = f.pos[2] + f.T[2] * d;
+      return [x, this.world.ground(x, z) + 0.12, z];
+    };
+    const [a, b] = [at(2.5), at(2.5 + len * 2)];
+    // Laid along the slope ahead, lifted a little where the ground bulges.
+    const mid = at(2.5 + len);
+    const flat = (a[1] + b[1]) / 2;
+    const y = Math.max(mid[1], flat) + 0.12;
+    return [{ x: mid[0], y, z: mid[2], rx: [f.R[0] * width, 0, f.R[2] * width], rz: [(b[0] - a[0]) / 2, (b[1] - a[1]) / 2, (b[2] - a[2]) / 2], r: c[0], g: c[1] * 0.94, b: c[2] * 0.8, a: 0.8 * this.dark }];
   };
 
   /**

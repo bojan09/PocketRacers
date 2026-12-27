@@ -24,6 +24,12 @@ function cupRun(c) {
   return { id: c.id, round: c.round, points: numbers(c.points, 999) };
 }
 
+/** Today's play time and whether the car sleeps, see bedtime.js. */
+function rest(r) {
+  const ok = r && typeof r === 'object' && typeof r.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.day);
+  return { day: ok ? r.day : '', played: ok ? num(r.played, 86400) : 0, dusk: ok ? num(r.dusk, 86400) : 0, asleep: ok && r.asleep ? 1 : 0 };
+}
+
 const bits = (m) => {
   let n = 0;
   for (; m; m >>= 1) n += m & 1;
@@ -53,6 +59,7 @@ export class Player {
     this.season = numbers(raw.season, 3); // 'winter-2026:lagoon' -> stars
     this.stamps = numbers(raw.stamps, 999); // 'zippy:star' -> count, see data/stamps.js
     this.mud = numbers(raw.mud, 100); // vehicle id -> how dirty it is, in percent
+    this.rest = rest(raw.rest);
     this.cupRun = cupRun(raw.cupRun); // the championship being driven, if any
     this.favourites = strings(raw.favourites);
     this.seen = strings(raw.seen); // vehicles looked at since they unlocked
@@ -130,9 +137,9 @@ export class Player {
 
   save() {
     if (!this.dirty) return;
-    const { xp, cups, feats, tokens, routes, stats, season, stamps, mud, cupRun, favourites, seen } = this;
+    const { xp, cups, feats, tokens, routes, stats, season, stamps, mud, rest, cupRun, favourites, seen } = this;
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, season, stamps, mud, cupRun, favourites, seen }));
+      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, season, stamps, mud, rest, cupRun, favourites, seen }));
       this.dirty = false;
     } catch {
       /* full or blocked: keep in memory */

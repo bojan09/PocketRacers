@@ -702,3 +702,98 @@
     animation: none;
   }
 }
+
+/* --- bedtime ------------------------------------------------------------ */
+
+.sleep-stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.screen-sleep .kid-who {
+  position: absolute;
+  left: max(20px, var(--safe-l));
+  top: calc(var(--safe-t) + 12px);
+  opacity: 0.8;
+}
+.screen-sleep .g-btn {
+  position: absolute;
+  right: max(20px, var(--safe-r));
+  top: calc(var(--safe-t) + 12px);
+  opacity: 0.7;
+}
+.screen.screen-sleep #sleep-wake {
+  position: absolute;
+  right: max(20px, var(--safe-r));
+  bottom: calc(var(--safe-b) + 14px);
+  width: min(14vh, 56px);
+  height: min(14vh, 56px);
+  font-size: min(7vh, 28px);
+  color: #ffd84d;
+  border-color: rgba(255, 216, 77, 0.6);
+  opacity: 0.75;
+}
+.sleep-moon {
+  position: absolute;
+  right: 17vw;
+  top: calc(var(--safe-t) + 7vh);
+  width: min(24vh, 110px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: inset calc(min(24vh, 110px) * -0.24) calc(min(24vh, 110px) * -0.06) 0 0 #ffeeb0;
+  filter: drop-shadow(0 0 22px rgba(255, 232, 160, 0.55));
+  transform: rotate(-24deg) scaleX(-1);
+}
+.sleep-z {
+  position: absolute;
+  left: 60%;
+  top: 40%;
+  pointer-events: none;
+}
+.sleep-z b {
+  position: absolute;
+  font-family: var(--display, inherit);
+  font-size: min(13vh, 60px);
+  line-height: 1;
+  color: #cfe0ff;
+  text-shadow: 0 3px 0 rgba(10, 16, 50, 0.55);
+  opacity: 0;
+  animation: snooze 4.8s linear infinite;
+}
+.sleep-z b:nth-child(2) {
+  animation-delay: 1.6s;
+}
+.sleep-z b:nth-child(3) {
+  animation-delay: 3.2s;
+}
+@keyframes snooze {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.35) rotate(-14deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(11vw, -27vh) scale(1.25) rotate(12deg);
+  }
+}
+/* The eyes close on the way home. */
+.dozing {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  pointer-events: none;
+  background: #050818;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.dozing.on {
+  opacity: 1;
+  transition: opacity 2.6s ease-in 0.4s;
+}

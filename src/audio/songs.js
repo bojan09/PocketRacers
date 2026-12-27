@@ -119,6 +119,14 @@ export const SONGS = {
     lead: { wave: 'bell', pats: ['4.4.4---7.9.7---', '9.7.4.2.4-------', '7.7.7---9.b.9---', '................'] },
     arp: { wave: 'pluck', pats: ['0.2.4.2.0.2.4.2.', '..4...7...4...2.'] },
   },
+  lullaby: {
+    bpm: 62, root: 48, scale: 'major', chords: [0, 3, 0, 4], echo: 0.45, tone: 1700, calm: true,
+    drums: { kick: '................', snare: '................', hat: '................' },
+    bass: { wave: 'triangle', pats: ['0-------4-------'] },
+    lead: { wave: 'bell', pats: ['4---2---0-------', '4-5-4---2-------', '7---4---2---4---', '2-------........'] },
+    arp: { wave: 'bell', pats: ['0...4...7...4...', '0...4...2...4...'] },
+    pad: { wave: 'triangle' },
+  },
   space: {
     bpm: 108, root: 41, scale: 'lydian', chords: [0, 4, 1, 5], echo: 0.5, tone: 2600,
     drums: { kick: 'x.......x..x....', snare: '........o.......', hat: '....o.......o.o.' },

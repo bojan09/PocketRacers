@@ -42,6 +42,8 @@ import { Campaign, quickEvent } from './core/campaign.js';
 import { ResultsScreen, RewardScreen } from './ui/raceScreens.js';
 import { KidHome, KidResults, RescueScreen } from './ui/kidScreens.js';
 import { WashScreen } from './ui/washScreen.js';
+import { SleepScreen } from './ui/sleepScreen.js';
+import { Bedtime, playDay } from './core/bedtime.js';
 import { carPic } from './ui/parts.js';
 import { CHAT, NOW, wordFor } from './audio/voice.js';
 import { narrate } from './audio/narrator.js';
@@ -116,6 +118,8 @@ const records = new Records(mine());
 const daily = new Daily(mine());
 const ghosts = new Ghosts(db?.large, profiles.current);
 const campaign = new Campaign({ career, records, player, progress, daily, achievements, garage });
+
+const bedtime = new Bedtime({ player, limit: () => (Number(settings.sleepAfter) || 0) * 60 });
 
 // -------------------------------------------------------------- the machine
 
@@ -340,10 +344,81 @@ function clearScreens() {
 
 /** Open a menu screen. Anything being driven must have been left first. */
 function go(name, ...args) {
+  if (!BEDSIDE.includes(name) && tired()) return go('sleep', profiles.current);
   clearScreens();
   mode = name;
   audio.scene('menu');
   menus[name].open(...args);
+}
+
+// --- bedtime (see core/bedtime.js)
+
+/** Screens that can be opened while the car sleeps. */
+const BEDSIDE = ['sleep', 'profiles', 'grownup', 'restore', 'firstcar'];
+const hasBedtime = () => profiles.list.length > 0 && profiles.littleDriver();
+/** Must the car sleep now? (Asked before every drive and screen.) */
+function tired() {
+  if (!hasBedtime()) return false;
+  if (bedtime.roll()) audio.voice.say('morning');
+  return bedtime.due;
+}
+/** Nothing starts any more: true once the car has gone to sleep instead. */
+function toBed() {
+  if (!tired()) return false;
+  toTitle();
+  return true;
+}
+function wakeCar() {
+  bedtime.wake();
+  saveAll();
+  go('title');
+  audio.ui('win');
+  audio.voice.say('morning', NOW);
+}
+const IDLE = 20000; // ms without a tap in a menu: nobody is playing
+let touchedAt = -IDLE;
+for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, () => (touchedAt = performance.now()), true);
+let restSaved = 0; // seconds since the play time was last saved
+let nodding = 0; // seconds until the car is home, once it is time
+/** Count the play time; the sky, the voice and the car follow. */
+function passTime(dt) {
+  $('dozing').classList.toggle('on', nodding > 0);
+  if (!hasBedtime()) {
+    renderer.dusk = nodding = 0;
+    return;
+  }
+  const { rest } = player;
+  if (mode === 'sleep') {
+    nodding = 0;
+    renderer.dusk = 1;
+    if ((restSaved += dt) > 5) {
+      restSaved = 0;
+      if (bedtime.roll()) wakeCar();
+    }
+    return;
+  }
+  if (nodding) {
+    nodding = Math.max(0, nodding - dt);
+    if (!nodding) toTitle();
+    return;
+  }
+  const busy = mode === 'paused' || mode === 'loading' || BEDSIDE.includes(mode) || !$('screen-reward').hidden || !$('screen-gate').hidden;
+  const here = rest.dusk > 0 || performance.now() - touchedAt < IDLE;
+  const doing = busy ? null : mode === 'driving' ? (race ? 'race' : 'roam') : here ? 'menu' : null;
+  if (doing) {
+    const now = bedtime.step(dt, doing);
+    if (now === 'dusk') audio.voice.say('dusk');
+    else if (now === 'home') {
+      audio.voice.say('home', NOW);
+      nodding = 3.2;
+    }
+    if ((restSaved += dt) > 20) {
+      restSaved = 0;
+      player.dirty = true;
+      player.save();
+    }
+  }
+  renderer.dusk = bedtime.level;
 }
 
 /** Is this drive one that fills the stamps of a vehicle? (Own ones, not yet gold.) */
@@ -412,6 +487,7 @@ function settleRoam() {
 function leaveRun() {
   clearTimeout(resultsTimer);
   blackbox.stop();
+  if (race || roam) bedtime.back();
   if (roam) {
     settleRoam();
     if (roam.credits > 0) badgesScreen.notice({ icon: 'globe', kicker: 'Free drive', text: `${roam.km.toFixed(1)} km`, credits: roam.credits });
@@ -568,7 +644,7 @@ function pickBonus(e) {
 let starting = false;
 /** Drive an event: career, world, quick race, cup round or event of the day. */
 async function startEvent(e) {
-  if (starting) return;
+  if (starting || toBed()) return;
   starting = true;
   try {
     audio.unlock();
@@ -624,7 +700,7 @@ function startCup(cup, round) {
 
 /** Teach the controls by driving; the first time it wins a vehicle. */
 async function startLesson() {
-  if (starting) return;
+  if (starting || toBed()) return;
   starting = true;
   try {
     audio.unlock();
@@ -652,7 +728,7 @@ async function startLesson() {
 let rescueTrack = -1;
 /** Three small jobs with a rescue vehicle, on one of the easy maps. */
 async function startRescue(id) {
-  if (starting) return;
+  if (starting || toBed()) return;
   starting = true;
   try {
     audio.unlock();
@@ -687,6 +763,7 @@ async function startRescue(id) {
 
 /** Every rescue ends well: three stars, and back to who needs help next. */
 function finishRescue() {
+  bedtime.back();
   campaign.grant(RESCUE_PRIZE);
   saveAll();
   clearScreens();
@@ -736,6 +813,7 @@ function showResults() {
     finishRescue();
     return;
   }
+  bedtime.back();
   keepSaves();
   // Badges earned now show as chips in the results panel.
   badgesScreen.inline = $('results-badges');
@@ -820,7 +898,7 @@ const kidResults = new KidResults({
 
 /** Drive a track with no rules. */
 async function startRoam(id) {
-  if (starting) return;
+  if (starting || toBed()) return;
   starting = true;
   try {
     audio.unlock();
@@ -999,6 +1077,7 @@ const grownupScreen = new GrownupScreen({
 function openSettings() {
   go('grownup');
   syncSettingsForm();
+  restNote();
   offlinePanel.refresh();
   logPanel.refresh();
   backupPanel.refresh();
@@ -1091,6 +1170,7 @@ function nextToWash() {
 }
 function openRescue() {
   go('rescue');
+  if (mode !== 'rescue') return;
   audio.voice.say('help');
 }
 const rescueScreen = new RescueScreen({
@@ -1101,6 +1181,44 @@ const rescueScreen = new RescueScreen({
   },
   onBack: () => toTitle(),
 });
+
+const sleepScreen = new SleepScreen({
+  onSleep: () => {
+    bedtime.sleep();
+    saveAll();
+    renderer.asleep = true;
+    audio.scene('sleep');
+    audio.voice.say('night');
+  },
+  onPoke: () => {
+    audio.unlock();
+    if (renderer.nap) renderer.nap.poke = 1;
+    audio.ui('tap');
+    audio.voice.say('shh', CHAT);
+  },
+  onWho: () => {
+    audio.unlock();
+    sound('open');
+    go('profiles', 'pick');
+  },
+  onWake: () => {
+    audio.unlock();
+    click();
+    gate.ask((ok) => ok && wakeCar());
+  },
+  onGrownup: () => askGrownup(),
+});
+
+/** For grown-ups: how long the Little Drivers have played today. */
+function restNote() {
+  const today = playDay(Date.now());
+  const list = profiles.list.filter((id) => profiles.littleDriver(id)).map((id) => {
+    const { rest } = id === profiles.current ? player : new Player(profiles.storageFor(id));
+    const min = rest.day === today ? Math.floor(rest.played / 60) : 0;
+    return `${AVATARS[id].icon} ${min} min${rest.day === today && rest.asleep ? ' (asleep)' : ''}`;
+  });
+  $('rest-text').textContent = list.length ? `Played today: ${list.join(', ')}` : '';
+}
 
 const titleScreen = {
   open() {
@@ -1146,6 +1264,13 @@ const menus = {
   profiles: profilesScreen,
   maps: mapsScreen,
   rescue: rescueScreen,
+  sleep: {
+    open: (profile) => sleepScreen.open(profile),
+    close: () => {
+      renderer.asleep = false;
+      sleepScreen.close();
+    },
+  },
   wash: washScreen,
   garage: garageScreen,
   worlds: worldsScreen,
@@ -1205,13 +1330,14 @@ function rebindPlayer() {
 
 /** @param gift  a vehicle won just before this player was added */
 function usePlayer(id, gift = null) {
+  audio.unlock(); // often the first tap of the day
   saveAll();
   profiles.select(id);
   rebindPlayer();
   firstCar = null;
   if (gift) giveFirstCar(gift);
   toTitle();
-  audio.voice.say('hello');
+  if (mode !== 'sleep') audio.voice.say('hello');
 }
 
 // -------------------------------------------------------- gameplay events
@@ -1505,6 +1631,12 @@ const loop = new GameLoop({
   },
   render(alpha, dt, realDt) {
     hud.tickFps(realDt, loop.frameMs, settings.showFps);
+    passTime(Math.min(realDt, 0.25));
+    if (mode === 'sleep') {
+      skip = !skip;
+      if (!skip) renderer.renderGarage(realDt * 2, SLEEP_YAW, { shiftY: 0.02 });
+      return;
+    }
     if (mode === 'garage') {
       garageScreen.tick(realDt);
       renderer.renderGarage(realDt, garageScreen.yaw, garageScreen.view());
@@ -1567,6 +1699,7 @@ const loop = new GameLoop({
   },
 });
 let titleYaw = Math.PI - 0.75;
+const SLEEP_YAW = Math.PI + 0.55; // the car faces us, half turned
 
 // Offline play: the service worker caches the whole game. Skipped on the
 // local dev server (add ?sw to test it there). When an update has been
@@ -1606,7 +1739,7 @@ if (params.has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
 window.__pocketRacers = {
-  blackbox, startLesson, startRescue, backupPanel, showResults, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
+  blackbox, startLesson, startRescue, bedtime, passTime, backupPanel, showResults, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
   get minimap() { return openHud.minimap; },
   get free() { return free; },
   get worldMode() { return worldMode; },

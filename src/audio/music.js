@@ -107,7 +107,7 @@ export class Music {
     const on = FORM[Math.floor(bar / 4) % FORM.length];
     const chord = S.chords[bar % S.chords.length];
     // A short fill leads into each new section.
-    const fill = bar % 4 === 3 && i >= 12;
+    const fill = !S.calm && bar % 4 === 3 && i >= 12;
     const D = S.drums;
     if (on.drums) {
       if (D.kick[i] === 'x') this.kick(t);

@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   speedCheck: 0, // version of the speed check this device has done
   reduceEffects: false,
   pictures: true, // Little Drivers get screens with pictures instead of text
+  sleepAfter: '60', // minutes of play a day before a Little Driver's car sleeps, or 'never'
   showFps: false,
   triedSchemes: [],
   backupAt: 0, // when the last backup was made (ms), 0 = never
@@ -40,6 +41,7 @@ const VALID = {
   graphics: ['auto', 'low', 'medium', 'high'],
   autoTier: ['low', 'medium', 'high'],
   autoCeiling: ['low', 'medium', 'high'],
+  sleepAfter: ['30', '60', '120', 'never'],
   track: Object.keys(TRACK_BY_ID),
 };
 

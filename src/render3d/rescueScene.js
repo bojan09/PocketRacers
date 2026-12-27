@@ -299,7 +299,8 @@ export class RescueScene {
     mat4.rotateY(m, m, -Math.sign(s.x) * 0.45 + (since >= 0 ? since * 7 : 0));
     mat4.rotateZ(m, m, sad * (0.2 + Math.sin(r.time * 2.4) * 0.05));
     stretch(m, k, k * (1 - 0.06 * sad + Math.sin(r.time * 3) * 0.02), k);
-    if (r.env.night) r.gl.uniform3f(r.lit.uniforms.uTint, 2.6, 2.6, 2.6);
+    const shine = 1 + 1.6 * r.dark;
+    if (r.dark) r.gl.uniform3f(r.lit.uniforms.uTint, shine, shine, shine);
     r.drawLit(this.mesh(s.whom || 'bunny'), m);
     if (sad > 0.35) {
       mat4.translate(m, m, 0.17, 1.38, 0.33);

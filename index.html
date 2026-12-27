@@ -177,6 +177,17 @@
         <button id="wash-next" class="kid-play" aria-label="Wash another vehicle" hidden><i data-icon="garage"></i></button>
       </section>
 
+      <!-- Little Driver: bedtime, the car sleeps -->
+      <section id="screen-sleep" class="screen screen-sleep" hidden>
+        <div class="sleep-stage" id="sleep-stage"></div>
+        <div class="sleep-moon" aria-hidden="true"></div>
+        <div class="sleep-z" aria-hidden="true"><b>z</b><b>z</b><b>z</b></div>
+        <button id="sleep-who" class="kid-small kid-who" aria-label="Who's playing?"></button>
+        <button id="sleep-grownup" class="g-btn" aria-label="Settings (grown-ups)"><i data-icon="gear"></i></button>
+        <button id="sleep-wake" class="kid-small" aria-label="Wake the car up (grown-ups)"><i data-icon="sun"></i></button>
+      </section>
+      <div class="dozing" id="dozing" aria-hidden="true"></div>
+
       <!-- Little Driver: pick a rescue vehicle -->
       <section id="screen-rescue" class="screen screen-rescue" hidden>
         <button id="rescue-back" class="kid-small" aria-label="Home"><i data-icon="home"></i></button>
@@ -422,6 +433,17 @@
                 <button id="gu-lesson" class="btn-line"><i data-icon="wheel"></i><span>First drive</span></button>
                 <button id="gu-races" class="btn-line"><i data-icon="flag"></i><span>Classic career</span></button>
               </div>
+            </section>
+            <section>
+              <h3>Bedtime</h3>
+              <p class="note">For Little Drivers. After this much play in a day the sky goes dark. After one last drive the car sleeps until 5 in the morning. The sun on the sleep screen wakes it up sooner and gives the full time again.</p>
+              <div class="segmented" data-setting="sleepAfter" aria-label="Play time a day">
+                <button data-value="30">30 min</button>
+                <button data-value="60">1 hour</button>
+                <button data-value="120">2 hours</button>
+                <button data-value="never">No limit</button>
+              </div>
+              <p class="note" id="rest-text"></p>
             </section>
             <section>
               <h3>Backup</h3>

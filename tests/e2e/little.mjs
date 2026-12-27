@@ -252,6 +252,148 @@ if (section('rescue')) {
   await context.close();
 }
 
+// ------------------------------------------------------------------ bedtime
+if (section('bedtime')) {
+  const { context, page, errors } = await open(PHONE, '', 'low', { scale: 1, seed: SEED, pictures: true });
+  const G = (f, a) => page.evaluate(f, a);
+  const said = () => G(() => window.__pocketRacers.audio.voice.said);
+  /** As if this much had been played today. */
+  const played = (s, dusk = 0) =>
+    G(
+      ([s, dusk]) => {
+        const G = window.__pocketRacers;
+        G.bedtime.roll();
+        Object.assign(G.player.rest, { played: s, dusk });
+      },
+      [s, dusk],
+    );
+  const pass = (seconds) =>
+    G((n) => {
+      for (let i = 0; i < n * 4; i++) window.__pocketRacers.passTime(0.25);
+    }, seconds);
+  const dark = () => G(() => window.__pocketRacers.renderer.dusk);
+  const sum = async () => {
+    const [a, b] = (await page.textContent('#gate-q')).split('+').map(Number);
+    for (const d of String(a + b)) await page.tap(`#gate-keys [data-key="${d}"]`);
+  };
+  await check('play time counts while driving, not while paused', async () => {
+    await page.tap('[data-kid=explore]');
+    await page.tap('[data-map=sunny-valley]');
+    await mode(page, 'driving');
+    await pass(60);
+    const t = await G(() => window.__pocketRacers.player.rest.played);
+    assert.ok(t >= 60 && t < 120, String(t));
+    await page.tap('#btn-pause');
+    const at = await G(() => window.__pocketRacers.player.rest.played);
+    await pass(60);
+    assert.equal(await G(() => window.__pocketRacers.player.rest.played), at);
+    await page.tap('#btn-resume');
+    await mode(page, 'driving');
+  });
+  await check('after an hour the sky darkens over the drive', async () => {
+    await played(3599);
+    assert.equal(await dark(), 0);
+    await pass(2);
+    assert.match(await said(), /dark/);
+    await pass(40);
+    const k = await dark();
+    assert.ok(k > 0.4 && k < 0.7, String(k));
+    await shot(page, 'bed-dusk');
+    await pass(55);
+    assert.equal(await dark(), 1);
+    await page.waitForTimeout(200);
+    await shot(page, 'bed-night');
+  });
+  await check('then it is time to go home, and the car sleeps', async () => {
+    const line = await G(() => {
+      const G = window.__pocketRacers;
+      for (let i = 0; i < 400 && !/home/.test(G.audio.voice.said); i++) G.passTime(0.25);
+      return G.audio.voice.said;
+    });
+    assert.match(line, /go home/);
+    await mode(page, 'sleep');
+    assert.ok(await page.isVisible('#screen-sleep'));
+    assert.match(await said(), /Good night/);
+    assert.equal(await G(() => window.__pocketRacers.audio.song), 'lullaby');
+    assert.equal(await G(() => window.__pocketRacers.renderer.asleep), true);
+    assert.deepEqual(await words(page), []);
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('dozing')).opacity === '0');
+    await page.waitForTimeout(2500);
+    await shot(page, 'bed-sleep');
+    await page.touchscreen.tap(400, 200);
+    await page.waitForFunction(() => window.__pocketRacers.renderer.nap.poke > 0);
+    assert.equal(await G(() => window.__pocketRacers.mode), 'sleep');
+  });
+  await check('no way around it: every start leads back to bed, also after a restart', async () => {
+    for (const f of ['startRoam("sunny-valley")', 'startRescue("firetruck")', 'startEvent(window.__pocketRacers.nextEvent())', 'go("garage")', 'go("maps")', 'toTitle()']) {
+      await G((f) => new Function(`return window.__pocketRacers.${f}`)(), f);
+      assert.equal(await G(() => window.__pocketRacers.mode), 'sleep', f);
+    }
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    assert.equal(await G(() => window.__pocketRacers.mode), 'sleep');
+  });
+  await check('the settings say how long was played', async () => {
+    await page.tap('#sleep-grownup');
+    await sum();
+    await mode(page, 'grownup');
+    assert.match(await page.textContent('#rest-text'), /6\d min \(asleep\)/);
+    assert.equal(await page.getAttribute('[data-setting=sleepAfter] [data-value="60"]', 'aria-pressed'), 'true');
+    await page.$eval('#rest-text', (n) => n.scrollIntoView({ block: 'center' }));
+    await shot(page, 'bed-settings');
+    await page.click('#grownup-done');
+    await mode(page, 'sleep');
+  });
+  await check('a grown-up can wake the car up: another full hour', async () => {
+    await page.tap('#sleep-wake');
+    await page.tap('#gate-cancel');
+    assert.equal(await G(() => window.__pocketRacers.mode), 'sleep');
+    await page.tap('#sleep-wake');
+    await sum();
+    await mode(page, 'title');
+    assert.match(await said(), /morning/);
+    assert.ok((await G(() => window.__pocketRacers.player.rest.played)) < 5);
+    await page.waitForFunction(() => window.__pocketRacers.renderer.dusk === 0);
+    assert.equal(await G(() => window.__pocketRacers.renderer.asleep), false);
+  });
+  await check('the last race may be finished', async () => {
+    await G(() => window.__pocketRacers.startEvent(window.__pocketRacers.nextEvent()));
+    await mode(page, 'driving');
+    await played(3600, 100);
+    await cross(page, 1);
+    await mode(page, 'results');
+    await page.tap('#kid-next');
+    while (await page.isVisible('#screen-reward')) {
+      await page.locator('#screen-reward button:visible').first().click({ force: true });
+      await page.waitForTimeout(150);
+    }
+    await mode(page, 'sleep');
+  });
+  await check('in the morning it is awake again', async () => {
+    await G(() => {
+      const { bedtime } = window.__pocketRacers;
+      bedtime.now = () => Date.now() + 24 * 3600e3;
+      for (let i = 0; i < 30; i++) window.__pocketRacers.passTime(0.25);
+    });
+    await mode(page, 'title');
+    assert.match(await said(), /morning/);
+    assert.ok(await page.isVisible('#kid-play'));
+  });
+  await check('older drivers have no bedtime', async () => {
+    await G(() => {
+      const G = window.__pocketRacers;
+      G.profiles.setLittleDriver('fox', false);
+      Object.assign(G.player.rest, { played: 9000, dusk: 500 });
+      G.toTitle();
+    });
+    assert.equal(await G(() => window.__pocketRacers.mode), 'title');
+    await pass(5);
+    assert.equal(await dark(), 0);
+  });
+  await check('no errors', () => assert.deepEqual(errors, []));
+  await context.close();
+}
+
 // ---------------------------------------------------- brand new, and the wash
 if (section('wash')) {
   const { context, page, errors } = await open(PHONE, '', 'low', { scale: 1, seed: { ...SEED, player: { ...SEED.player, mud: { zippy: 40 } } }, pictures: true });

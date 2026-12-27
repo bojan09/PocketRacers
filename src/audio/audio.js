@@ -248,8 +248,8 @@ export class GameAudio {
       const w = place.world && WORLD_BY_ID[place.world];
       this.song = song || (w ? w.music : CLASSIC_SONGS[place.id] || 'drive');
       this.place = w ? w.ambience : CLASSIC_PLACES[place.id] || 'country';
-    } else if (name === 'menu') {
-      this.song = 'menu';
+    } else if (name === 'menu' || name === 'sleep') {
+      this.song = name === 'sleep' ? 'lullaby' : 'menu';
       this.place = null;
       if (this.ctx) this.quiet();
     }
