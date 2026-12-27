@@ -25,6 +25,10 @@ const TYPES = {
   firework: [1, 1, 1, 1, 0, 3, 1.3],
   confetti: [1, 1, 1, 1, 0, 6, 1.6],
   boost: [0.45, 0.8, 1, 0.9, 1, 0, 3],
+  steam: [0.93, 0.97, 1, 0.5, 0, -2, 0.9],
+  lava: [1, 0.42, 0.08, 1, 1, 13, 0.2],
+  debris: [0.35, 0.36, 0.4, 1, 0, 14, 0.3],
+  smog: [0.16, 0.16, 0.18, 0.6, 0, -1.6, 1],
 };
 
 export class Particles {
@@ -84,7 +88,7 @@ export class Particles {
 
   /** Build vertex data. camRight / camUp are unit vectors. */
   /**
-   * @param weather  optional Weather (snow drawn soft, rain as additive streaks)
+   * @param weather  optional list of Weather (snow drawn soft, rain as additive streaks)
    * @param glows    optional light pools [{x, y, z, rx:[3], rz:[3], r, g, b, a}] (additive, flat)
    */
   build(camRight, camUp, shadows, billboards = null, weather = null, glows = null) {
@@ -144,14 +148,16 @@ export class Particles {
         di = quad(D, di, o.x, o.y, o.z, o.rx[0], o.rx[1], o.rx[2], o.rz[0], o.rz[1], o.rz[2], o.r, o.g, o.b, o.a);
       }
     }
-    if (weather && weather.count) {
-      const W = weather;
+    let room = WEATHER_MAX;
+    for (const W of weather || []) {
       const s = W.size;
-      for (let n = 0; n < W.count; n++) {
+      const shown = Math.min(room, Math.round(W.count * W.strength));
+      room -= shown;
+      for (let n = 0; n < shown; n++) {
         const x = W.pos[n * 3];
         const y = W.pos[n * 3 + 1];
         const z = W.pos[n * 3 + 2];
-        if (W.kind === 'rain') {
+        if (W.kind === 'rain' || W.kind === 'downpour') {
           // Thin vertical streak facing the camera.
           di = quad(D, di, x, y, z, camRight[0] * s * 0.12, camRight[1] * s * 0.12, camRight[2] * s * 0.12, 0, s * 2.2, 0, W.colour[0], W.colour[1], W.colour[2], W.alpha);
         } else {
@@ -219,26 +225,30 @@ export const FX_FLOATS = FLOATS;
 export class Weather {
   constructor(kind, density = 1) {
     this.kind = kind;
-    const n = { snow: 420, rain: 520, dust: 140, leaves: 170, ash: 220 }[kind] || 0;
+    const n = { snow: 420, rain: 520, dust: 140, leaves: 170, ash: 220, sand: 420, blizzard: 520, ashfall: 420, downpour: 520 }[kind] || 0;
     this.count = Math.min(WEATHER_MAX, Math.round(n * density));
     this.pos = new Float32Array(this.count * 3);
     this.vel = new Float32Array(this.count * 3);
-    this.box = kind === 'rain' ? [36, 22, 36] : [44, 24, 44];
+    this.box = kind === 'rain' || kind === 'downpour' ? [36, 22, 36] : [44, 24, 44];
     const seedRand = (() => {
       let x = 2463534242;
       return () => ((x ^= x << 13), (x ^= x >>> 17), (x ^= x << 5), (x >>> 0) / 4294967296);
     })();
     for (let i = 0; i < this.count; i++) {
       for (let k = 0; k < 3; k++) this.pos[i * 3 + k] = (seedRand() - 0.5) * this.box[k] * 2;
-      if (kind === 'rain') this.vel.set([-1, -26 - seedRand() * 6, 0], i * 3);
+      if (kind === 'downpour') this.vel.set([-7, -30 - seedRand() * 6, 2], i * 3);
+      else if (kind === 'sand') this.vel.set([26 + seedRand() * 14, (seedRand() - 0.5) * 2, 6 + seedRand() * 5], i * 3);
+      else if (kind === 'blizzard') this.vel.set([15 + seedRand() * 9, -3.5 - seedRand() * 3, 5 + seedRand() * 4], i * 3);
+      else if (kind === 'ashfall') this.vel.set([4 + seedRand() * 4, -3 - seedRand() * 2, (seedRand() - 0.5) * 3], i * 3);
+      else if (kind === 'rain') this.vel.set([-1, -26 - seedRand() * 6, 0], i * 3);
       else if (kind === 'leaves') this.vel.set([1.2 + seedRand() * 1.5, -1.0 - seedRand() * 0.9, (seedRand() - 0.5) * 1.2], i * 3);
       else if (kind === 'snow' || kind === 'ash') this.vel.set([(seedRand() - 0.5) * 1.5, -1.6 - seedRand() * 1.4, (seedRand() - 0.5) * 1.5], i * 3);
       else this.vel.set([4 + seedRand() * 3, (seedRand() - 0.5) * 0.4, 1 + seedRand()], i * 3);
     }
-    this.size = { snow: 0.17, rain: 0.4, dust: 0.5, leaves: 0.2, ash: 0.12 }[kind] || 0.1;
-    this.colour = { snow: [1, 1, 1], rain: [0.6, 0.7, 0.9], dust: [0.86, 0.7, 0.5], leaves: [0.93, 0.48, 0.14], ash: [0.42, 0.38, 0.36] }[kind] || [1, 1, 1];
-    this.alpha = { snow: 0.95, rain: 0.55, dust: 0.12, leaves: 0.9, ash: 0.7 }[kind] || 0.5;
-    this.centre = null;
+    this.size = { snow: 0.17, rain: 0.4, dust: 0.5, leaves: 0.2, ash: 0.12, sand: 0.34, blizzard: 0.2, ashfall: 0.15, downpour: 0.5 }[kind] || 0.1;
+    this.colour = { snow: [1, 1, 1], rain: [0.6, 0.7, 0.9], dust: [0.86, 0.7, 0.5], leaves: [0.93, 0.48, 0.14], ash: [0.42, 0.38, 0.36], sand: [0.9, 0.7, 0.46], blizzard: [1, 1, 1], ashfall: [0.4, 0.34, 0.32], downpour: [0.62, 0.74, 0.88] }[kind] || [1, 1, 1];
+    this.alpha = { snow: 0.95, rain: 0.55, dust: 0.12, leaves: 0.9, ash: 0.7, sand: 0.3, blizzard: 0.9, ashfall: 0.75, downpour: 0.6 }[kind] || 0.5;
+    this.strength = 1; // share of the drops shown (storms fade in and out)
     this.time = 0;
   }
 

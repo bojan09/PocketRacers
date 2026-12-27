@@ -57,7 +57,6 @@ const smoothstep = (a, b, x) => {
 export function buildTerrain(track, seed = 77) {
   const pal = track.palette;
   const segs = track.segments;
-  const RW = track.roadHalfWidthM;
   const water = track.def.waterLevel ?? -50;
   // Per-map landscape: hill size, a sea that floods the low ground (coast),
   // the height where snow starts, and how much the far rim rises.
@@ -91,11 +90,14 @@ export function buildTerrain(track, seed = 77) {
   const BUCKET = 40;
   const grid = new Map();
   const key = (bx, bz) => bx * 100003 + bz;
-  for (let i = 0; i < segs.length; i += 2) {
-    const s = segs[i];
-    const k = key(Math.floor(s.pos[0] / BUCKET), Math.floor(s.pos[2] / BUCKET));
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(s);
+  const world = !!track.def.world;
+  for (const road of track.everyRoad()) {
+    for (let i = 0; i < road.segs.length; i += 2) {
+      const s = road.segs[i];
+      const k = key(Math.floor(s.pos[0] / BUCKET), Math.floor(s.pos[2] / BUCKET));
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push({ x: s.pos[0], z: s.pos[2], hw: road.halfWidthM, low: s.pos[1] - 0.3 - road.halfWidthM * Math.abs(Math.sin(s.bank)), bridge: s.bridge, deck: !!s.elevated });
+    }
   }
 
   // Lakes: one per contiguous bridge run, centred on its middle.
@@ -119,7 +121,8 @@ export function buildTerrain(track, seed = 77) {
       const z = minZ + j * CELL;
       // Nearest road sample.
       let best = Infinity;
-      let near = segs[0];
+      let near = null;
+      let cap = Infinity; // raised roads and close neighbours keep the ground down
       const bx = Math.floor(x / BUCKET);
       const bz = Math.floor(z / BUCKET);
       for (let gx = bx - 3; gx <= bx + 3; gx++) {
@@ -127,28 +130,30 @@ export function buildTerrain(track, seed = 77) {
           const list = grid.get(key(gx, gz));
           if (!list) continue;
           for (const s of list) {
-            const dx = s.pos[0] - x;
-            const dz = s.pos[2] - z;
-            const d = dx * dx + dz * dz;
-            if (d < best) {
+            const dx = s.x - x;
+            const dz = s.z - z;
+            const d = Math.sqrt(dx * dx + dz * dz) - s.hw;
+            if (world && d < 10) cap = Math.min(cap, s.deck ? s.low - 1.4 : s.low);
+            if (d < best && !s.deck) {
               best = d;
               near = s;
             }
           }
         }
       }
-      const d = Math.min(Math.sqrt(best), 1e4);
-      const roadLow = near.pos[1] - 0.3 - RW * Math.abs(Math.sin(near.bank));
+      const d = Math.min(best, 1e4); // metres from the road's edge
       const hills = hillBase + noise(x * 0.006, z * 0.006) * hillAmp + noise(x * 0.03 + 50, z * 0.03) * (env.bumps ?? 4);
-      const inner = RW + 5;
+      const inner = 5;
+      const roadLow = near ? near.low : hills;
       let h = d < inner ? roadLow : roadLow + (hills - roadLow) * smoothstep(inner, inner + 70, d);
       // Keep the ground below the road surface anywhere near it.
       if (d < inner + 12) h = Math.min(h, roadLow);
+      h = Math.min(h, cap);
       // Rim of hills at the map edge hides the world boundary.
       const edge = Math.min(x - minX, maxX - x, z - minZ, maxZ - z);
       if (edge < 150) h += Math.pow(1 - edge / 150, 2) * rim;
       // Lakes under bridges; the banks next to the approach roads stay put.
-      const protectedBank = !near.bridge && d < inner + 14;
+      const protectedBank = near && !near.bridge && d < inner + 14;
       for (const L of lakes) {
         if (protectedBank) break;
         const ld = Math.hypot(x - L.x, z - L.z);
@@ -250,7 +255,7 @@ export function buildTerrain(track, seed = 77) {
 
   // Water plane covering the map (only visible where the ground dips below).
   // Lava glows instead of reflecting the sky.
-  const waterMesh = new MeshBuilder().material(env.lava ? 0.15 : 1, 0);
+  const waterMesh = new MeshBuilder().material(env.lava ? 0.15 : env.ice ? 0.55 : 1, env.ice ? 0.6 : 0);
   if (track.def.waterLevel !== undefined) {
     const w = hexToRgb(pal.water);
     // A sea runs out to the horizon; a lake stays inside the map.

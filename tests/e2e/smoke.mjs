@@ -2,7 +2,7 @@
 // multi-touch (CDP touch events). Development-only: uses the globally
 // installed Playwright; the game itself has no dependencies.
 //
-//   node tests/e2e/smoke.mjs [screenshotDir]
+//   node tests/e2e/smoke.mjs [screenshotDir]     (E2E=garage,maps runs only those sections)
 
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -101,10 +101,14 @@ async function home(page) {
   await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
 }
 
+/** Sections to run: all, or `E2E=garage,maps node tests/e2e/smoke.mjs`. */
+const only = process.env.E2E?.split(',');
+const section = (name) => !only || only.includes(name);
+
 const PLAYER = (key) => `pocketracers.${key}@fox`;
 
 // ------------------------------------------------------------- landscape
-{
+if (section('landscape')) {
   const { context, page, errors, cdp } = await open({ width: 844, height: 390 });
 
   await check('title screen renders without errors', async () => {
@@ -209,7 +213,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // -------------------------------------------------------------- portrait
-{
+if (section('portrait')) {
   // Phones play landscape only: portrait shows a blocking prompt and pauses.
   const { context, page, errors } = await open({ width: 390, height: 844 });
   await check('portrait phone: rotate prompt covers the game', async () => {
@@ -230,7 +234,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   await check('no console errors (portrait)', async () => assert.deepEqual(errors, []));
   await context.close();
 }
-{
+if (section('desktop')) {
   // Desktop browsers (mouse) are never blocked, whatever the window shape.
   const context = await browser.newContext({ viewport: { width: 500, height: 800 } });
   const page = await context.newPage();
@@ -241,7 +245,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // ------------------------------------------------------------------ tilt
-{
+if (section('tilt')) {
   const { context, page, errors } = await open({ width: 844, height: 390 });
   await check('tilt without sensor data falls back to buttons with a message', async () => {
     await grownup(page);
@@ -288,7 +292,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // ------------------------------------------------------ players + lock
-{
+if (section('players')) {
   // An older save (from before profiles) becomes 🦊's; 🐼 is added fresh.
   const context = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
   await context.addInitScript(() => {
@@ -373,7 +377,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // --------------------------------------------------------- Little Driver
-{
+if (section('assist')) {
   const { context, page, errors } = await open({ width: 844, height: 390 });
   const next = () => page.evaluate(() => window.__pocketRacers.nextEvent().id);
   await check('Little Driver is on by default and skips knockout races in ▶ Play', async () => {
@@ -398,7 +402,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // ------------------------------------------------------- badges + offline
-{
+if (section('badges')) {
   const { context, page, errors } = await open({ width: 844, height: 390 });
   await check('badges screen lists every badge with progress', async () => {
     await page.click('#btn-badges');
@@ -455,7 +459,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   await check('no console errors (badges)', async () => assert.deepEqual(errors, []));
   await context.close();
 }
-{
+if (section('offline')) {
   const { context, page, errors } = await open({ width: 844, height: 390 }, '?sw');
   await check('installed game works offline', async () => {
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -474,7 +478,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
 }
 
 // ----------------------------------------------------------- performance
-{
+if (section('garage')) {
   // Garage: browse, customise, unlock with earned points, drive the new vehicle.
   const { context, page, errors } = await open({ width: 844, height: 390 });
   await page.evaluate((k) => {
@@ -490,7 +494,8 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   });
   await check('arrows and cards preview other vehicles', async () => {
     await page.click('#garage-next');
-    assert.equal(await page.textContent('#garage-name'), 'Comet S');
+    assert.notEqual(await page.textContent('#garage-name'), 'Zippy GT');
+    assert.equal(await page.textContent('#garage-name'), await page.textContent('.car-card:nth-child(2) b'));
     await page.click('.car-card:has-text("Trailhound")');
     assert.equal(await page.textContent('#garage-name'), 'Trailhound');
     assert.match(await page.textContent('#garage-action'), /Unlock/);
@@ -568,7 +573,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   await context.close();
 }
 
-{
+if (section('races')) {
   // Races: events list, countdown, AI opponents, finish, results, career save.
   const { context, page, errors } = await open({ width: 844, height: 390 });
   await check('grown-ups can open the full race list', async () => {
@@ -623,7 +628,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   await context.close();
 }
 
-{
+if (section('maps')) {
   // Maps: picture cards; every map loads and drives.
   const { context, page, errors } = await open({ width: 844, height: 390 });
   await check('every map card loads its map and drives', async () => {
@@ -697,7 +702,7 @@ const PLAYER = (key) => `pocketracers.${key}@fox`;
   await context.close();
 }
 
-{
+if (section('perf')) {
   const { context, page, cdp } = await open({ width: 844, height: 390 }, '', 'high');
   await drive(page);
   // Time only our render() call (headless Chromium rasterises in software,

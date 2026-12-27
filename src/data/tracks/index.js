@@ -9,9 +9,11 @@ import autumnWoods from './autumnWoods.js';
 import candyLand from './candyLand.js';
 import dinoValley from './dinoValley.js';
 import moonBase from './moonBase.js';
+import { WORLD_TRACK_BY_ID } from '../worlds/index.js';
 
 export const TRACKS = [sunnyValley, desertCanyon, snowyPeaks, nightCity, tropicalCoast, autumnWoods, candyLand, dinoValley, moonBase];
-export const TRACK_BY_ID = Object.fromEntries(TRACKS.map((t) => [t.id, t]));
+/** Every track by id: the maps above and all world layouts. */
+export const TRACK_BY_ID = { ...Object.fromEntries(TRACKS.map((t) => [t.id, t])), ...WORLD_TRACK_BY_ID };
 export const DEFAULT_TRACK = sunnyValley.id;
 
 /** Picture cards for the map picker (no reading needed). */

@@ -7,6 +7,7 @@ import { hexToRgb, mat4 } from '../gl/math.js';
 import { mulberry32 } from '../core/util.js';
 import { MODEL_BUILDERS, grassTuft } from './models.js';
 import { rampLift } from '../world/track3d.js';
+import { RAILS, HILL_TUNNELS, addTunnel, addTunnelBlock, addBlockPortal, addDeck, addPillar, addRoute, addPatch, addZone, partColours } from './roadParts.js';
 
 export const CHUNK = 60; // segments per chunk
 const STEP = 2; // segments per road strip
@@ -42,7 +43,14 @@ export function buildTrackChunks(track, terrain) {
   const tunnel = col('tunnel');
   const rockC = col('rockFace');
   const lightC = col('tunnelLight');
-  const deck = [0.62, 0.62, 0.66];
+  // The worlds choose their own tunnels, barriers and lights.
+  const style = track.def.style || {};
+  const C = partColours(pal, style);
+  const deck = C.deck;
+  const railType = style.rail || 'metal';
+  const tunnelType = style.tunnel || 'rock';
+  const edgeGlow = !!style.edge;
+  const openAt = (i, side) => track.routes.length > 0 && at(i).nearRoute === side && track.openSide(at(i).z + 1, side, 0);
   const wet = !!track.def.env?.wet; // rain-soaked asphalt reflects the sky and lights
 
   const models = {};
@@ -79,7 +87,7 @@ export function buildTrackChunks(track, terrain) {
 
       // Lane markings: solid edge lines, dashed lane dividers.
       mb.material(0.15, 0.6);
-      for (const x of [-0.95, 0.93]) mb.quad(P(a, x, 0.03), P(a, x + 0.02, 0.03), P(b, x + 0.02, 0.03), P(b, x, 0.03), lane);
+      for (const x of [-0.95, 0.93]) mb.quad(P(a, x, 0.03), P(a, x + 0.02, 0.03), P(b, x + 0.02, 0.03), P(b, x, 0.03), edgeGlow ? C.edge : lane, edgeGlow ? 0.95 : 0);
       if (Math.floor(i / 4) % 3 === 0) {
         for (let l = 1; l < track.lanes; l++) {
           const x = -1 + (2 * l) / track.lanes - 0.009;
@@ -101,7 +109,7 @@ export function buildTrackChunks(track, terrain) {
         mb.material(0.05, 0.9);
         mb.quad(P(a, -1.12, 0.02), P(b, -1.12, 0.02), P(b, -1.12, -1.3), P(a, -1.12, -1.3), deck);
         mb.quad(P(a, 1.12, 0.02), P(a, 1.12, -1.3), P(b, 1.12, -1.3), P(b, 1.12, 0.02), deck);
-        mb.quad(P(a, -1.12, -1.3), P(b, -1.12, -1.3), P(b, 1.12, -1.3), P(a, 1.12, -1.3), [0.45, 0.45, 0.5]);
+        mb.quad(P(a, -1.12, -1.3), P(b, -1.12, -1.3), P(b, 1.12, -1.3), P(a, 1.12, -1.3), [deck[0] * 0.72, deck[1] * 0.72, deck[2] * 0.75]);
         if (i % 36 === 0) {
           const bottom = (track.def.waterLevel ?? 0) - 6;
           for (const x of [-0.7, 0.7]) {
@@ -110,33 +118,23 @@ export function buildTrackChunks(track, terrain) {
             mb.box(top[0], bottom + hgt / 2, top[2], 0.9, hgt / 2, 0.9, deck);
           }
         }
+      } else if (a.elevated) {
+        addDeck(mb, P, a, b, i, C);
+        if (i % 40 === 0 && clearBelow(track, a)) addPillar(mb, a, terrain.sampler.height(a.pos[0], a.pos[2]) - 1, RW, C);
+        if (a.tunnel) addTunnel(mb, tunnelType, P, a, b, i, C);
       } else if (a.tunnel) {
-        // Tunnel walls, arched ceiling and lights.
-        mb.material(0.08, 0.9);
-        const H = 5.6;
-        const Ht = 7.2;
-        mb.quad(P(a, -1.22, -0.3), P(b, -1.22, -0.3), P(b, -1.22, H), P(a, -1.22, H), tunnel);
-        mb.quad(P(a, 1.22, -0.3), P(a, 1.22, H), P(b, 1.22, H), P(b, 1.22, -0.3), tunnel);
-        mb.quad(P(a, -1.22, H), P(b, -1.22, H), P(b, -0.55, Ht), P(a, -0.55, Ht), tunnel);
-        mb.quad(P(a, -0.55, Ht), P(b, -0.55, Ht), P(b, 0.55, Ht), P(a, 0.55, Ht), [0.5, 0.52, 0.58]);
-        mb.quad(P(a, 0.55, Ht), P(b, 0.55, Ht), P(b, 1.22, H), P(a, 1.22, H), tunnel);
-        if (i % 12 === 0) mb.quad(P(a, -0.12, Ht - 0.05), P(a, 0.12, Ht - 0.05), P(b, 0.12, Ht - 0.05), P(b, -0.12, Ht - 0.05), lightC, 1);
-        // Walkway kerb inside.
-        const walk = [0.75, 0.75, 0.78];
-        mb.quad(P(a, -1.22, 0.25), P(a, -1.12, 0.25), P(b, -1.12, 0.25), P(b, -1.22, 0.25), walk);
-        mb.quad(P(a, 1.12, 0.25), P(a, 1.22, 0.25), P(b, 1.22, 0.25), P(b, 1.12, 0.25), walk);
-        mb.quad(P(a, -1.12, -0.3), P(b, -1.12, -0.3), P(b, -1.12, 0.25), P(a, -1.12, 0.25), walk);
-        mb.quad(P(a, 1.12, -0.3), P(a, 1.12, 0.25), P(b, 1.12, 0.25), P(b, 1.12, -0.3), walk);
+        addTunnel(mb, tunnelType, P, a, b, i, C);
       } else {
         // Verges sloping down to the terrain so no gaps show.
         mb.material(0, 1);
-        mb.quad(P(a, -1.35, -0.12), P(a, -1.12, 0.02), P(b, -1.12, 0.02), P(b, -1.35, -0.12), shoulder);
-        mb.quad(P(a, 1.12, 0.02), P(a, 1.35, -0.12), P(b, 1.35, -0.12), P(b, 1.12, 0.02), shoulder);
-        mb.quad(P(a, -1.35, -2.5), P(a, -1.35, -0.12), P(b, -1.35, -0.12), P(b, -1.35, -2.5), grass);
-        mb.quad(P(a, 1.35, -0.12), P(a, 1.35, -2.5), P(b, 1.35, -2.5), P(b, 1.35, -0.12), grass);
+        for (const side of [-1, 1]) {
+          if (openAt(i, side)) continue; // a shortcut joins here
+          mb.quad(P(a, side * 1.35, -0.12), P(a, side * 1.12, 0.02), P(b, side * 1.12, 0.02), P(b, side * 1.35, -0.12), shoulder);
+          mb.quad(P(a, side * 1.35, -2.5), P(a, side * 1.35, -0.12), P(b, side * 1.35, -0.12), P(b, side * 1.35, -2.5), grass);
+        }
         // Grass tufts scattered along the verges.
         for (const side of tufts ? [-1, 1] : []) {
-          if (rand() < 0.35) continue;
+          if (rand() < 0.35 || a.nearRoute === side) continue;
           const off = side * (1.4 + rand() * 1.4);
           const xm = off * RW;
           const wx = a.pos[0] + a.flatR[0] * xm;
@@ -150,16 +148,10 @@ export function buildTrackChunks(track, terrain) {
 
       // Guard rails (bridges get railings in the same place).
       if (a.rail && !a.tunnel) {
-        mb.material(0.7, 0);
         for (const side of [-1, 1]) {
-          const x = side * 1.14;
-          const beam = a.bridge ? [0.3, 0.55, 0.95] : Math.floor(i / 6) % 2 ? rumbleB : rail;
-          mb.quad(P(a, x, 0.45), P(b, x, 0.45), P(b, x, 0.8), P(a, x, 0.8), beam);
-          mb.quad(P(a, x, 0.8), P(b, x, 0.8), P(b, x + side * 0.02, 0.8), P(a, x + side * 0.02, 0.8), beam);
-          if (i % 6 === 0) {
-            const p = P(a, x + side * 0.02, 0.4);
-            mb.box(p[0], p[1], p[2], 0.07, 0.42, 0.07, railPost);
-          }
+          if (openAt(i, side) || openAt(i + STEP, side)) continue;
+          const e = (seg, out, h) => P(seg, side * (1.14 + out / RW), h);
+          RAILS[railType](mb, e, a, b, i, C);
         }
       }
     }
@@ -169,6 +161,13 @@ export function buildTrackChunks(track, terrain) {
       const a = at(i);
       const b = at(i + 6);
       if (!a.tunnel && !b.tunnel) continue;
+      if (!HILL_TUNNELS.has(tunnelType)) {
+        if (tunnelType === 'glass') continue;
+        if (a.tunnel && b.tunnel) addTunnelBlock(mb, tunnelType, F, RW, a, b, i, C);
+        if (a.tunnel && !at(i - 6).tunnel) addBlockPortal(mb, tunnelType, F, RW, a, -1, C);
+        if (a.tunnel && !b.tunnel) addBlockPortal(mb, tunnelType, F, RW, a, 1, C);
+        continue;
+      }
       const A = tunnelHull(a, F, RW);
       const B = tunnelHull(b, F, RW);
       // Faceted hill: grassy where the surface faces up, rock on steep sides.
@@ -195,10 +194,13 @@ export function buildTrackChunks(track, terrain) {
       addBoostPad(mb, b, at, P);
     }
 
-    // Start gantry.
+    for (const q of track.patches || []) if (q.seg >= c0 && q.seg < c1) addPatch(mb, q, at, P, C);
+    for (const z of track.zones || []) if (z.kind === 'lowgrav') addZone(mb, z, c0, c1, track.segmentLength, at, P);
+
+    // Start gantry (worlds bring their own model).
     for (let i = c0; i < c1; i++) {
       const s = segs[i];
-      if (!s.gantry) continue;
+      if (!s.gantry || track.def.world) continue;
       const postH = 6.6;
       mb.material(0.35, 0);
       for (const side of [-1, 1]) {
@@ -232,7 +234,7 @@ export function buildTrackChunks(track, terrain) {
     for (let i = c0; i < c1; i++) {
       const s = segs[i];
       for (const o of s.sprites) {
-        if (o.kind === 'gantryPost') continue;
+        if (o.kind === 'gantryPost' || o.kind === 'prop') continue;
         const xm = o.offset * RW;
         const wx = s.pos[0] + s.flatR[0] * xm;
         const wz = s.pos[2] + s.flatR[2] * xm;
@@ -260,7 +262,26 @@ export function buildTrackChunks(track, terrain) {
 
     chunks.push({ builder: mb, from: c0, to: c1 });
   }
+  for (const r of track.routes) {
+    for (let c0 = 0; c0 < r.n; c0 += CHUNK) {
+      const mb = new MeshBuilder();
+      addRoute(mb, r, c0, Math.min(r.n, c0 + CHUNK), track, terrain, C, railType);
+      chunks.push({ builder: mb, from: r.i0 + c0, to: r.i0 + c0 + CHUNK, route: r.id });
+    }
+  }
   return { chunks, animated };
+}
+
+/** No other road runs where a pillar would stand. */
+function clearBelow(track, s) {
+  for (const road of track.everyRoad()) {
+    for (let k = 0; k < road.segs.length; k += 4) {
+      const o = road.segs[k];
+      if (o === s || Math.abs(o.pos[1] - s.pos[1]) < 3) continue;
+      if (Math.hypot(o.pos[0] - s.pos[0], o.pos[2] - s.pos[2]) < road.halfWidthM + 3) return false;
+    }
+  }
+  return true;
 }
 
 function addRamp(mb, r, at, P) {
@@ -301,28 +322,31 @@ function addRamp(mb, r, at, P) {
 
 function addBoostPad(mb, b, at, P) {
   const n = b.segEnd - b.seg;
+  // Point u (0..1) along the pad.
+  const Q = (u, x, h) => {
+    const k = Math.min(n - 1e-6, u * n);
+    const i = Math.floor(k);
+    const p = P(at(b.seg + i), x, h);
+    const q = P(at(b.seg + i + 1), x, h);
+    return p.map((v, j) => v + (q[j] - v) * (k - i));
+  };
   mb.material(0.6, 0);
-  // Glowing base.
+  // Dark plate in a glowing frame.
+  const w = b.xb - b.xa;
   for (let k = 0; k < n; k++) {
-    const a = at(b.seg + k);
-    const c = at(b.seg + k + 1);
-    mb.quad(P(a, b.xa, 0.045), P(a, b.xb, 0.045), P(c, b.xb, 0.045), P(c, b.xa, 0.045), [0.1, 0.55, 1], 0.55);
+    const u0 = k / n;
+    const u1 = (k + 1) / n;
+    mb.quad(Q(u0, b.xa, 0.045), Q(u0, b.xb, 0.045), Q(u1, b.xb, 0.045), Q(u1, b.xa, 0.045), [0.03, 0.1, 0.24], 0.3);
+    for (const x of [b.xa, b.xb - w * 0.05]) mb.quad(Q(u0, x, 0.055), Q(u0, x + w * 0.05, 0.055), Q(u1, x + w * 0.05, 0.055), Q(u1, x, 0.055), [0.1, 0.62, 1], 0.95);
   }
-  // Three forward-pointing chevrons.
-  const hw = (b.xb - b.xa) / 2;
-  const arrowLen = Math.max(2, Math.floor(n / 3));
-  for (let i = 0; i < 3; i++) {
-    const s0 = b.seg + i * arrowLen;
-    const tail = at(s0);
-    const tip = at(s0 + arrowLen - 1);
-    const notch = at(s0 + Math.floor(arrowLen / 2));
-    const y = 0.06;
-    const L = P(tail, b.x - hw * 0.8, y);
-    const R = P(tail, b.x + hw * 0.8, y);
-    const T = P(tip, b.x, y);
-    const N = P(notch, b.x, y);
-    mb.tri(L, N, T, [0.85, 0.97, 1], 1);
-    mb.tri(N, R, T, [0.85, 0.97, 1], 1);
+  // Forward-pointing chevrons, brighter toward the front.
+  const hw = (w / 2) * 0.74;
+  for (let i = 0; i < 4; i++) {
+    const u = 0.04 + i * 0.235;
+    const c = [0.1 + i * 0.22, 0.62 + i * 0.1, 1];
+    for (const s of [-1, 1]) {
+      mb.quad(Q(u, b.x + s * hw, 0.06), Q(u + 0.13, b.x, 0.06), Q(u + 0.24, b.x, 0.06), Q(u + 0.11, b.x + s * hw, 0.06), c, 1);
+    }
   }
 }
 

@@ -41,9 +41,15 @@ const $ = (id) => document.getElementById(id);
 hydrateIcons();
 
 const settings = loadSettings();
-// Built maps are cached: switching back is instant.
-const builtTracks = {};
-const getTrack = (id) => (builtTracks[id] ||= buildTrack3D(TRACK_BY_ID[id]));
+// The last few built maps are kept, so switching back is instant.
+const builtTracks = new Map();
+function getTrack(id) {
+  const T = builtTracks.get(id) || buildTrack3D(TRACK_BY_ID[id]);
+  builtTracks.delete(id);
+  builtTracks.set(id, T);
+  if (builtTracks.size > 3) builtTracks.delete(builtTracks.keys().next().value);
+  return T;
+}
 let trackId = settings.track;
 const track = getTrack(trackId);
 // Each child has their own saves; the stores below are re-pointed when the

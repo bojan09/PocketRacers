@@ -54,21 +54,38 @@ export function layoutFeatures(def, segments, segM, routes) {
 
   // --- Ramps ---------------------------------------------------------------
   const ramps = [];
+  // Flight is longer in low gravity.
+  const flight = Math.sqrt(1 / (def.env?.gravity ?? 1));
   for (const r of def.ramps || []) {
-    const shape = RAMP_SHAPES[r.kind || 'jump'];
-    const run = S(shape.length + (shape.trick === 'mega' ? 95 : 75) * Math.sqrt(1 / (def.env?.gravity ?? 1)));
-    const ok = (tol) => (i) => {
-      for (let k = -S(20); k < run; k += 2) {
-        const s = at(i + k);
-        if (s.tunnel || s.fork || Math.abs(s.curve) > tol) return false;
-      }
-      return free(i - S(10), run);
-    };
-    let i = nudge(idx(r.t), ok(1.7));
-    if (i < 0) i = nudge(idx(r.t), ok(2.6), 260);
-    if (i < 0) continue;
-    ramps.push({ seg: i, x: r.x ?? 0, roll: r.x > 0 ? 1 : -1, ...shape });
-    claim(i, run, S(10));
+    // First choice: a straight near the wanted spot. Then a gentle bend, then
+    // further away, then a smaller ramp that needs less room.
+    const kind = r.kind || 'jump';
+    const tries = [
+      [kind, 1.7, 160, 1],
+      [kind, 2.8, 220, 1],
+      [kind, 3.4, 300, 0.8],
+      [kind === 'barrel' ? 'barrel' : 'small', 3.6, 400, 0.6],
+    ];
+    for (const [k, tol, reach, room] of tries) {
+      const shape = RAMP_SHAPES[k];
+      const run = S(shape.length + (shape.trick === 'mega' ? 95 : 75) * flight * room);
+      const i = nudge(
+        idx(r.t),
+        (i) => {
+          if (!free(i - S(10), run)) return false;
+          for (let k = -S(20); k < run; k += 2) {
+            const s = at(i + k);
+            if (s.tunnel || (s.fork && k < S(shape.length + 25)) || Math.abs(s.curve) > tol) return false;
+          }
+          return true;
+        },
+        reach,
+      );
+      if (i < 0) continue;
+      ramps.push({ seg: i, x: r.x ?? 0, roll: r.x > 0 ? 1 : -1, ...shape });
+      claim(i, run, S(10));
+      break;
+    }
   }
 
   // --- Hazards -------------------------------------------------------------
@@ -269,7 +286,7 @@ function placeDecor(def, segments, segM, routes, { rand, S, at, idx, RW }) {
     const alongYaw = Math.atan2(seg.T[0], seg.T[2]);
     const yaw = rule.face === 'random' ? rand() * Math.PI * 2 : rule.face === 'along' ? alongYaw + (rule.yaw || 0) : toRoad + (rule.yaw || 0) + (rand() - 0.5) * (rule.jitter ?? 0.1);
     const nearRoad = off < 5;
-    out.push({ p: kind, x, z, y: rule.level ? seg.pos[1] + (rule.y || 0) : null, dy: rule.y || 0, roadY: nearRoad ? seg.pos[1] - 0.12 : null, s: scale, yaw, tint: (rand() - 0.5) * (rule.tint ?? 0.16), phase: rand(), seg: ((i % count) + count) % count });
+    out.push({ p: kind, x, z, y: rule.level ? seg.pos[1] + (rule.y || 0) : null, dy: rule.y || 0, roadY: nearRoad ? seg.pos[1] - 0.12 : null, s: scale, yaw, tint: (rand() - 0.5) * (rule.tint ?? 0.16), phase: rand(), seg: ((i % count) + count) % count, side, ...(rule.float && { float: true }), ...(rule.p && !rule.every && { keep: true }) });
     if (rule.solid) seg.sprites.push({ kind: 'prop', offset: xm / RW, w: rule.solid * scale * 240 * 2, solid: 1, yaw: 0, scale: 1 });
   };
 

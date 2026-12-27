@@ -33,7 +33,9 @@ import { clamp, lerp, mulberry32, wrap } from '../core/util.js';
 import { makeFrame } from '../world/track3d.js';
 import { buildTerrain } from './terrain.js';
 import { buildTrackChunks } from './trackMesh.js';
-import { buildMountains, buildCloudPuffs } from './environment.js';
+import { buildMountains, buildSkyline, buildCloudPuffs, SKY_MODES } from './environment.js';
+import { PropField } from './propField.js';
+import { hazardPose, stormAt } from '../world/hazards.js';
 import { buildFleetCar, buildOriginalCar, Suspension, WHEELS_URL, PARTS_URL } from './carMeshes.js';
 import { paintWrap } from './wrap.js';
 import { kitPart } from '../data/looks.js';
@@ -62,6 +64,11 @@ const GOLD = [1, 0.82, 0.25];
 const BLACK = [0, 0, 0];
 const CREAM = [1, 1, 0.94];
 const NO_WRAP = [0, 1, 1, 1];
+const NO_GRID = [0, 0, 0, 0];
+// Pack props that stand in for hazards of another name.
+const HAZARD_MODELS = { lavaspout: 'vent' };
+// What a storm fills the air with, and how thick it gets.
+const STORMS = { sand: { drops: 'sand', haze: 0.62 }, snow: { drops: 'blizzard', haze: 0.55 }, ash: { drops: 'ashfall', haze: 0.45 }, rain: { drops: 'downpour', haze: 0.3 } };
 
 /** Colour of the rainbow at time t (one turn every three seconds). */
 function rainbow(out, t) {
@@ -116,6 +123,7 @@ export class Renderer3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.skyTri);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), gl.STATIC_DRAW);
 
+    this.field = new PropField(this);
     this.setTrack(track);
 
     // --- Cars ---------------------------------------------------------------
@@ -186,7 +194,7 @@ export class Renderer3D {
     this.quality = QUALITY[name] || QUALITY.high;
     this.selectPrograms();
     this.particles.quality = this.quality.particles;
-    if (this.env?.weather && this.env.weather !== 'none') this.weather = new Weather(this.env.weather, this.quality.particles + 0.2);
+    this.setWeather();
     this.resize();
   }
 
@@ -227,7 +235,16 @@ export class Renderer3D {
       fogNear: pal.fogNear,
       fogFar: pal.fogFar,
       stars: env.night ? 1 : env.stars || 0,
+      mode: SKY_MODES[env.sky] || 0,
     };
+    const { look = {}, style = {} } = track.def;
+    if (look.mist) this.pal.mist = look.mist;
+    if (look.wet) this.pal.wet = look.wet;
+    if (look.wind) this.pal.wind = look.wind;
+    if (look.glowRefl) this.pal.glowRefl = hexToRgb(look.glowRefl);
+    this.grid = style.grid ? [...hexToRgb(style.grid), 16] : NO_GRID;
+    this.stormPal = env.storm ? { ...this.pal } : null;
+    this.dustCol = null;
 
     // --- World geometry ---------------------------------------------------
     const t0 = performance.now();
@@ -247,7 +264,9 @@ export class Renderer3D {
     for (const a of ANIMALS) if (a.map === track.def.id) this.animalMeshes[a.id] = uploadMesh(gl, ANIMAL_MODELS[a.id]());
     const b = this.terrain.bounds;
     const center = [(b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2];
-    this.mountains = uploadMesh(gl, env.mountains === false ? new MeshBuilder() : buildMountains(pal, center, Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.5 + 520));
+    const ring = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.5;
+    this.mountains = uploadMesh(gl, env.mountains === false ? new MeshBuilder() : style.skyline ? buildSkyline(style.skyline, pal, center, ring + 160, style.edge) : buildMountains(pal, center, ring + 520));
+    this.field.setTrack(track, this.terrain.sampler);
     this.cloudPuffs = env.clouds === false ? [] : buildCloudPuffs(center);
     if (env.cloudTint) {
       const t = hexToRgb(env.cloudTint);
@@ -271,11 +290,41 @@ export class Renderer3D {
         }
       }
     }
-    this.weather = env.weather && env.weather !== 'none' ? new Weather(env.weather, this.quality ? this.quality.particles + 0.2 : 1) : null;
+    if (style.lamps) {
+      const tint = hexToRgb(style.lampTint || '#ffcc73');
+      for (const o of track.decor) {
+        if (!style.lamps.includes(o.p)) continue;
+        const sg = track.segments[o.seg];
+        const x = o.side * track.roadHalfWidthM * 0.8;
+        this.lamps.push({ p: [sg.pos[0] + sg.R[0] * x, sg.pos[1] + sg.R[1] * x + 0.06, sg.pos[2] + sg.R[2] * x], R: sg.R, T: sg.T, c: tint });
+      }
+    }
+    if (env.night) {
+      // Tunnel ceilings light the road below them.
+      const c = hexToRgb(pal.tunnelLight);
+      track.segments.forEach((sg, i) => {
+        if (sg.tunnel && i % 16 === 0) this.lamps.push({ p: [sg.pos[0], sg.pos[1] + 0.06, sg.pos[2]], R: sg.R, T: sg.T, c });
+      });
+    }
+    this.setWeather();
     this.trailCount = 0;
     this.fireworks = [];
     this.particles?.clear();
     this.camDir = null;
+  }
+
+  /** Falling and drifting things for the current map and quality. */
+  setWeather() {
+    const { env } = this;
+    if (!env) return;
+    const density = this.quality.particles + 0.2;
+    this.weather = env.weather && env.weather !== 'none' ? new Weather(env.weather, density) : null;
+    this.stormFx = env.storm ? new Weather(STORMS[env.storm.kind].drops, density) : null;
+  }
+
+  /** Resolves when the map's model pack is ready to draw (or can't be had). */
+  get worldReady() {
+    return this.field.ready;
   }
 
   disposeWorld() {
@@ -465,7 +514,7 @@ export class Renderer3D {
     const T = this.track;
     const pz = this.lerpZ(p.prevZ, p.z, alpha);
     const px = lerp(p.prevX, p.x, alpha);
-    T.frame(pz, px, f);
+    T.frame(pz, px, f, p.route);
     this.groundCar(f, px);
     const air = lerp(p.prevAir ?? p.air, p.air, alpha);
     if (air > 0) for (let k = 0; k < 3; k++) f.pos[k] += f.U[k] * air;
@@ -530,7 +579,7 @@ export class Renderer3D {
     const f = this.frame2;
     const r = this.rand;
     if (e.type === 'land') {
-      this.track.frame(p.z, p.x, f);
+      this.track.frame(p.z, p.x, f, p.route);
       const n = Math.round(10 + 20 * e.strength);
       for (let i = 0; i < n; i++) {
         const a = r() * Math.PI * 2;
@@ -541,7 +590,7 @@ export class Renderer3D {
       return;
     }
     if (e.type === 'score') {
-      this.track.frame(p.z, p.x, f);
+      this.track.frame(p.z, p.x, f, p.route);
       const y = f.pos[1] + 1 + p.air;
       if (e.kind === 'star') {
         for (let i = 0; i < 14; i++) this.particles.spawn('sparkle', f.pos[0], y, f.pos[2], (r() - 0.5) * 6, r() * 4, (r() - 0.5) * 6, 0.12, 0.5);
@@ -563,12 +612,12 @@ export class Renderer3D {
     }
     if (e.type === 'finish' && e.place <= 3) {
       this.launchFireworks(session, e.place === 1 ? 9 : 5);
-      this.track.frame(p.z, p.x, f);
+      this.track.frame(p.z, p.x, f, p.route);
       this.confetti(f.pos, f.pos[1] + 2.5, 80);
       return;
     }
     if (e.type === 'lap' && e.best && e.lap > 1) {
-      this.track.frame(p.z, p.x, f);
+      this.track.frame(p.z, p.x, f, p.route);
       this.confetti(f.pos, f.pos[1] + 2, 60);
       return;
     }
@@ -578,7 +627,7 @@ export class Renderer3D {
     }
     if (e.type === 'super') {
       // Golden shockwave ring around the car.
-      this.track.frame(p.z, p.x, f);
+      this.track.frame(p.z, p.x, f, p.route);
       this.flash = Math.max(this.flash, 0.4);
       if (!this.reduceEffects) this.shake = Math.max(this.shake, 0.3);
       for (let i = 0; i < 48; i++) {
@@ -594,7 +643,7 @@ export class Renderer3D {
       this.flash = 0.3 * s;
       // Burst of sparks/stars at the front of the car.
       const f = this.frame;
-      this.track.frame(session.player.z, session.player.x, f);
+      this.track.frame(session.player.z, session.player.x, f, session.player.route);
       for (let i = 0; i < 18; i++) {
         const r = this.rand;
         this.particles.spawn(
@@ -617,7 +666,7 @@ export class Renderer3D {
     const p = session.player;
     const f = makeFrame();
     for (let i = 0; i < n; i++) {
-      this.track.frame(p.z + (40 + this.rand() * 20) / this.track.metresPerUnit, (this.rand() - 0.5) * 3, f);
+      this.track.frame(p.z + (40 + this.rand() * 20) / this.track.metresPerUnit, (this.rand() - 0.5) * 3, f, p.route);
       this.fireworks.push({
         at: this.time + 0.15 + i * 0.32 + this.rand() * 0.15,
         pos: [f.pos[0], f.pos[1] + 7 + this.rand() * 5, f.pos[2]],
@@ -684,7 +733,7 @@ export class Renderer3D {
     // --- Player transform ----------------------------------------------
     const pz = this.lerpZ(p.prevZ, p.z, alpha);
     const px = lerp(p.prevX, p.x, alpha);
-    const f = T.frame(pz, px, this.frame);
+    const f = T.frame(pz, px, this.frame, p.route);
     this.groundCar(f, px);
     // Ground point (for the contact shadow) before lifting into the air.
     const gp = this.groundPos || (this.groundPos = [0, 0, 0]);
@@ -695,7 +744,7 @@ export class Renderer3D {
     if (air > 0) for (let k = 0; k < 3; k++) f.pos[k] += f.U[k] * air;
     const speedM = p.speed * mpu;
     const sp = p.speed / h.maxSpeed;
-    const seg = T.findSegment(pz);
+    const seg = T.segAt(pz, p.route);
     const latM = (p.latVel - seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0))) * T.roadHalfWidthM;
     const slip = clamp(Math.atan2(latM, Math.max(4, Math.abs(speedM))), -0.45, 0.45) * Math.sign(p.speed || 1) + p.steer * 0.05;
     let pitch = 0;
@@ -796,7 +845,8 @@ export class Renderer3D {
     this.camFwd[2] = -v[10];
 
     // --- Gather cars ------------------------------------------------------
-    const fogFar = this.pal.fogFar * this.quality.fogScale;
+    const pal = this.stormNow(session.time);
+    const fogFar = pal.fogFar * this.quality.fogScale;
     const inTunnel = seg.tunnel;
     this.shadows.length = 0;
     this.carDrawCount = 0;
@@ -886,7 +936,7 @@ export class Renderer3D {
     // --- Main pass ---------------------------------------------------------
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.W, this.H);
-    const fog = this.pal.fog;
+    const { fog } = pal;
     gl.clearColor(fog[0], fog[1], fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE);
@@ -894,20 +944,23 @@ export class Renderer3D {
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.BLEND);
 
-    this.drawSky(this.pal);
-    this.beginLit(eye, sm, this.pal);
+    this.field.gather(fogFar);
+    this.drawSky(pal);
+    this.beginLit(eye, sm, pal);
     const U = this.lit.uniforms;
 
     // Distant mountains use a long fog so they read as haze.
-    gl.uniform4f(U.uFog, 700, 3800, 0, 0);
+    gl.uniform4f(U.uFog, 700 * (1 - pal.storm), 3800 - 3000 * pal.storm, 0, 0);
     gl.uniform1f(U.uShadowOn, 0);
     mat4.identity(this.tmp);
     this.drawLit(this.mountains, this.tmp);
     gl.uniform1f(U.uShadowOn, this.shadowsOn ? 1 : 0);
 
-    this.setFog(this.pal.fogNear * this.quality.fogScale, fogFar);
+    this.setFog(pal.fogNear * this.quality.fogScale, fogFar);
+    if (this.grid[3]) gl.uniform4fv(U.uGrid, this.grid);
     for (const m of this.terrainTiles) if (this.visible(m, fogFar)) this.drawLit(m, this.tmp);
-    gl.uniform1f(U.uWater, 1);
+    if (this.grid[3]) gl.uniform4fv(U.uGrid, NO_GRID);
+    gl.uniform1f(U.uWater, this.env.lava ? 2 : this.env.ice ? 0 : 1);
     this.drawLit(this.water, this.tmp);
     gl.uniform1f(U.uWater, 0);
     for (const m of this.chunks) if (this.visible(m, fogFar)) this.drawLit(m, this.tmp);
@@ -916,19 +969,140 @@ export class Renderer3D {
       mat4.rotateZ(this.tmp, a.matrix, this.time * a.speed);
       this.drawLit(this.sails, this.tmp);
     }
+    this.field.draw();
     this.drawCars();
     this.drawPickups(session, fogFar);
+    if (this.field.pack) this.drawWorldThings(session, fogFar, dt);
     this.drawAnimals(session, fogFar);
 
     // --- Particles, clouds & contact shadows ---------------------------------
     this.emitPlayerFx(session, f, carM, speedM, sp, dt, inTunnel);
     this.stepFireworks();
     this.particles.update(dt);
-    if (this.weather && !inTunnel) this.weather.update(dt, eye);
-    this.particles.build(this.camRight, this.camUp, this.shadows, this.quality.clouds ? this.cloudBillboards() : null, this.weather && !inTunnel ? this.weather : null, this.collectGlows(session, f));
+    const falling = (this.falling ||= []);
+    falling.length = 0;
+    if (!inTunnel) {
+      if (this.stormFx && pal.storm > 0.02) {
+        this.stormFx.strength = pal.storm;
+        falling.push(this.stormFx);
+      }
+      if (this.weather) falling.push(this.weather);
+      for (const w of falling) w.update(dt, eye);
+    }
+    this.particles.build(this.camRight, this.camUp, this.shadows, this.quality.clouds ? this.cloudBillboards() : null, falling, this.collectGlows(session, f));
     this.drawFx();
 
     this.drawOverlay(dt);
+  }
+
+  /** This frame's palette: a passing storm thickens and tints the haze. */
+  stormNow(time) {
+    const { pal, stormPal: out, env } = this;
+    const k = out ? stormAt(env.storm, time) : 0;
+    pal.storm = 0;
+    if (!k) return pal;
+    const { haze } = STORMS[env.storm.kind];
+    out.storm = k;
+    out.fogNear = pal.fogNear * (1 - 0.85 * k * haze);
+    out.fogFar = pal.fogFar * (1 - k * haze);
+    out.sun = pal.sun.map((c) => c * (1 - 0.4 * k));
+    out.skyTop = pal.skyTop.map((c, i) => c + (pal.fog[i] - c) * 0.7 * k);
+    out.skyHorizon = pal.skyHorizon.map((c, i) => c + (pal.fog[i] - c) * 0.9 * k);
+    return out;
+  }
+
+  /**
+   * The start gate, hazards and hidden tokens of a world: single props that
+   * move, so each gets its own matrix.
+   */
+  drawWorldThings(session, fogFar, dt) {
+    const T = this.track;
+    const F = this.field;
+    const fr = this.frame2;
+    const m = this.tmp;
+    const up = [0, 1, 0];
+    const gate = F.mesh('gate');
+    if (gate) {
+      const s = T.segments[T.def.gantryAt ?? 4];
+      if (this.near(s.pos, fogFar)) {
+        const l = Math.hypot(s.T[0], s.T[2]) || 1;
+        mat4.fromBasis(m, s.flatR, up, [-s.T[0] / l, 0, -s.T[2] / l], s.pos);
+        this.drawLit(gate, m);
+      }
+    }
+    const reach = Math.min(fogFar, 260);
+    const now = session.time;
+    const r = this.rand;
+    for (const h of T.hazards) {
+      const q = hazardPose(h, now);
+      T.frame(h.z, q.x, fr);
+      if (!this.near(fr.pos, reach)) continue;
+      const name = HAZARD_MODELS[h.model] || h.model;
+      const pulsing = q.power < 1 || h.kind === 'gate' || h.kind === 'zap';
+      const solid = F.mesh(name, pulsing ? 'solid' : '');
+      if (Math.abs(q.x) > 1.1) this.groundCar(fr, q.x);
+      mat4.fromBasis(m, fr.R, fr.U, [-fr.T[0], -fr.T[1], -fr.T[2]], fr.pos);
+      mat4.translate(m, m, 0, q.y, 0);
+      if (q.yaw) mat4.rotateY(m, m, q.yaw);
+      if (q.roll) {
+        const c = h.kind === 'crane' ? 11 : solid ? solid.center[1] : 1;
+        mat4.translate(m, m, 0, c, 0);
+        mat4.rotateZ(m, m, q.roll);
+        mat4.translate(m, m, 0, -c, 0);
+      }
+      if (h.kind === 'bounce') mat4.scale(m, m, 1 + Math.sin(this.time * 6) * 0.03);
+      if (solid) this.drawLit(solid, m);
+      if (pulsing && (q.power > 0 || (q.warn && Math.sin(this.time * 40) > 0))) {
+        const beams = F.mesh(name, 'glow');
+        if (beams) this.drawLit(beams, m);
+      }
+      if (q.on || q.warn) this.hazardFx(h, q, fr, dt, r);
+      if (!this.shadowsOn && Math.abs(q.x) < 1.6 && !q.power) this.addShadow(fr, 1.6, 1.6, 0.45);
+    }
+    const token = F.mesh('token');
+    if (token) {
+      for (const t of session.fun.tokens) {
+        if (t.taken) continue;
+        T.frame(t.z, t.x, fr, t.route || 0);
+        if (!this.near(fr.pos, reach)) continue;
+        const h = t.h + Math.sin(this.time * 2.4 + t.x * 9) * 0.15;
+        mat4.identity(m);
+        mat4.translate(m, m, fr.pos[0] + fr.U[0] * h, fr.pos[1] + fr.U[1] * h, fr.pos[2] + fr.U[2] * h);
+        mat4.rotateY(m, m, this.time * 1.9);
+        this.drawLit(token, m);
+        if (r() < 14 * dt) this.particles.spawn('sparkle', fr.pos[0] + (r() - 0.5) * 2, fr.pos[1] + h + (r() - 0.5) * 2, fr.pos[2] + (r() - 0.5) * 2, 0, 0.8, 0, 0.13, 0.7);
+      }
+    }
+  }
+
+  /** Steam, lava and dust from hazards. */
+  hazardFx(h, q, fr, dt, r) {
+    if (!this.near(fr.pos, 130)) return;
+    const [x, y, z] = fr.pos;
+    const n = (rate) => Math.floor(rate * dt * this.particles.quality + r());
+    if (h.kind === 'geyser') {
+      const k = q.on ? 1 : 0.15;
+      for (let i = n(60 * k); i > 0; i--) this.particles.spawn('steam', x + (r() - 0.5), y + 0.3, z + (r() - 0.5), (r() - 0.5) * 2.4, (11 + r() * 5) * k, (r() - 0.5) * 2.4, 0.5, 0.9, 1.9);
+      if (q.on) for (let i = n(30); i > 0; i--) this.particles.spawn('splash', x, y + 0.5, z, (r() - 0.5) * 5, 8 + r() * 5, (r() - 0.5) * 5, 0.2, 0.9);
+    } else if (h.kind === 'lavaspout') {
+      const k = q.on ? 1 : 0.12;
+      for (let i = n(70 * k); i > 0; i--) this.particles.spawn('lava', x + (r() - 0.5) * 0.8, y + 0.4, z + (r() - 0.5) * 0.8, (r() - 0.5) * 4, 7 + r() * 6 * k, (r() - 0.5) * 4, 0.3 + r() * 0.25, 1, -0.2);
+      if (q.on) for (let i = n(12); i > 0; i--) this.particles.spawn('smog', x, y + 2.5, z, (r() - 0.5) * 2, 3, (r() - 0.5) * 2, 0.7, 1.1, 1.4);
+    } else if (h.kind === 'boulder' || h.kind === 'tumbleweed') {
+      if (r() < 18 * dt) this.particles.spawn('dust', x, y + 0.2, z, (r() - 0.5) * 2, 1 + r(), (r() - 0.5) * 2, 0.4, 0.7, 1, this.dustColour());
+    } else if ((h.kind === 'press' || h.kind === 'icicle') && q.on && q.y < 0.2 && !h.down) {
+      h.down = true;
+      for (let i = 0; i < 12; i++) {
+        const a = r() * 6.28;
+        this.particles.spawn('dust', x + Math.cos(a), y + 0.2, z + Math.sin(a), Math.cos(a) * 5, 1 + r(), Math.sin(a) * 5, 0.35, 0.6, 0.9, this.dustColour());
+      }
+    }
+    if (q.y > 1) h.down = false;
+  }
+
+  /** Dust takes the colour of the ground. */
+  dustColour() {
+    return (this.dustCol ||= hexToRgb(this.track.palette.shoulder).map((c) => 0.25 + c * 0.7));
   }
 
   /** Full-screen sky gradient (with sun unless the palette hides it). */
@@ -945,6 +1119,8 @@ export class Renderer3D {
     gl.uniform3fv(SU.uSunDir, pal.sunDir);
     gl.uniform3fv(SU.uSunColor, pal.skySun || pal.sun);
     gl.uniform1f(SU.uStars, pal.stars || 0);
+    gl.uniform1f(SU.uMode, pal.mode || 0);
+    gl.uniform1f(SU.uTime, this.time);
     gl.depthMask(false);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.skyTri);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
@@ -1009,6 +1185,7 @@ export class Renderer3D {
     gl.uniform3f(U.uTint, 1, 1, 1);
     gl.uniform1f(U.uTime, this.time);
     gl.uniform1f(U.uWater, 0);
+    if (U.uGrid) gl.uniform4fv(U.uGrid, NO_GRID);
     if (U.uWet) gl.uniform1f(U.uWet, pal.wet || 0);
     gl.uniform1f(U.uShadowOn, this.shadowsOn ? 1 : 0);
     gl.uniform1f(U.uShadowTexel, sm ? 1 / sm.size : 0);
@@ -1203,7 +1380,7 @@ export class Renderer3D {
     for (let i = 0; i < fun.stars.length; i++) {
       const st = fun.stars[i];
       if (st.taken) continue;
-      T.frame(st.z, st.x, fr);
+      T.frame(st.z, st.x, fr, st.route || 0);
       if (!this.near(fr.pos, reach)) continue;
       const bob = Math.sin(this.time * 3 + i) * 0.12;
       mat4.identity(m);
@@ -1230,9 +1407,9 @@ export class Renderer3D {
     }
     // Smashable props on the verges.
     for (const o of fun.props) {
-      const mesh = this.propMeshes[o.kind];
+      const mesh = o.model ? this.field.mesh(o.model) : this.propMeshes[o.kind];
       if (!mesh) continue;
-      T.frame(o.z, o.x, fr);
+      T.frame(o.z, o.x, fr, o.route || 0);
       if (!this.near(fr.pos, reach)) continue;
       mat4.fromBasis(m, fr.R, fr.U, [-fr.T[0], -fr.T[1], -fr.T[2]], fr.pos);
       if (o.hitTime >= 0) {
@@ -1355,7 +1532,7 @@ export class Renderer3D {
         draw(M.wheelKinds[M.wheelUse[k]].far, this.wheelM);
       });
     }
-    if (world) this.drawPropShadows?.(c, reach);
+    if (world) this.field.drawShadows(c, reach);
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 
@@ -1393,7 +1570,7 @@ export class Renderer3D {
     const fr = this.frame2;
     const neon = (p, anchors) => {
       if (!anchors.neon) return;
-      this.track.frame(p.z, p.x, fr);
+      this.track.frame(p.z, p.x, fr, p.route);
       if (!this.near(fr.pos, 120)) return;
       const c = this.neonNow(anchors);
       const k = this.env.night ? 0.9 : 0.55;
@@ -1412,9 +1589,10 @@ export class Renderer3D {
     out.length = 0;
     const beam = (fr, len, width, a, col = CREAM) => {
       out.push({
-        x: fr.pos[0] + fr.T[0] * (len * 0.75) + fr.U[0] * 0.08,
-        y: fr.pos[1] + fr.T[1] * (len * 0.75) + 0.08,
-        z: fr.pos[2] + fr.T[2] * (len * 0.75) + fr.U[2] * 0.08,
+        // Starts ahead of the bumper, so it never washes over the car itself.
+        x: fr.pos[0] + fr.T[0] * (len + 2.5) + fr.U[0] * 0.08,
+        y: fr.pos[1] + fr.T[1] * (len + 2.5) + 0.08,
+        z: fr.pos[2] + fr.T[2] * (len + 2.5) + fr.U[2] * 0.08,
         rx: [fr.R[0] * width, fr.R[1] * width, fr.R[2] * width],
         rz: [fr.T[0] * len, fr.T[1] * len, fr.T[2] * len],
         r: col[0],
@@ -1424,9 +1602,9 @@ export class Renderer3D {
       });
     };
     const fr = this.frame2;
-    const lift = (p) => this.track.frame(p.z, p.x, fr);
+    const lift = (p) => this.track.frame(p.z, p.x, fr, p.route);
     lift(session.player);
-    beam(fr, 9, 2.6, 0.95, this.player.anchors.lamp);
+    beam(fr, 11, 3.6, 0.8, this.player.anchors.lamp);
     for (const r of session.racers) {
       lift(r.p);
       if (this.near(fr.pos, 160)) beam(fr, 8, 2.4, 0.7);
@@ -1439,7 +1617,7 @@ export class Renderer3D {
       const dx = L.p[0] - this.eye[0];
       const dz = L.p[2] - this.eye[2];
       if (dx * dx + dz * dz > 180 * 180) continue;
-      out.push({ x: L.p[0], y: L.p[1], z: L.p[2], rx: [L.R[0] * 6, 0, L.R[2] * 6], rz: [L.T[0] * 6, 0, L.T[2] * 6], r: 1, g: 0.8, b: 0.45, a: 0.75 });
+      out.push({ x: L.p[0], y: L.p[1], z: L.p[2], rx: [L.R[0] * 6, 0, L.R[2] * 6], rz: [L.T[0] * 6, 0, L.T[2] * 6], r: L.c ? L.c[0] : 1, g: L.c ? L.c[1] : 0.8, b: L.c ? L.c[2] : 0.45, a: L.c ? 0.55 : 0.75 });
     }
     void f;
     return out;

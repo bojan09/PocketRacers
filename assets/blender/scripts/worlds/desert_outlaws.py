@@ -225,6 +225,11 @@ def hay(m):
         m.lathe([(0.555, -0.04), (0.575, 0), (0.555, 0.04)], (x, 0.55, 0), '#8a5a30', 'x', 14)
 
 
+def boulder(m):
+    """Rolling sandstone: centred at its own height so it turns about its middle."""
+    rock(m, (0, 1.5, 0), 1.55, '#b0653a', 9, 0.2, 2)
+
+
 def token_(m):
     # Sheriff's star.
     s = star_poly(5, 0.46, 0.2)
@@ -246,4 +251,4 @@ def gate_(m):
 
 
 PROPS = dict(mesa_a=mesa_a, mesa_b=mesa_b, arch=arch, saloon=saloon, store=store, watertower=watertower, cactus_a=cactus_a, cactus_b=cactus_b, wagon=wagon, windpump=windpump, skull=skull, oilpump=oilpump,
-             deadtree=deadtree, rocks=rocks, signpost=signpost, tumbleweed=tumbleweed, buggy=buggy, barrel=barrel_, crate=crate_, hay=hay, token=token_, gate=gate_)
+             deadtree=deadtree, rocks=rocks, signpost=signpost, tumbleweed=tumbleweed, buggy=buggy, barrel=barrel_, crate=crate_, hay=hay, boulder=boulder, token=token_, gate=gate_)

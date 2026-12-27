@@ -253,6 +253,7 @@ uniform float uShadowSoft;
 uniform float uWater;
 uniform float uTime;
 uniform float uWet;
+uniform vec4 uGrid; // glowing ground grid: colour, cell size (0 = off)
 varying vec3 vNormal;
 varying vec4 vColor;
 varying vec4 vMat;
@@ -398,7 +399,20 @@ void main() {
   // Neon strips take their colour from the car (it may pulse).
   col = mix(col, (vMat.y > 0.2 && vMat.y < 0.3 ? uNeon : vColor.rgb) * 1.25, vColor.a);
 #else
-  col = mix(col, vColor.rgb * 1.25, vColor.a);
+  vec3 lit = vColor.rgb * 1.25;
+  if (uWater > 1.5) {
+    // Lava: dark crust drifting over bright cracks.
+    float c = texture2D(uDetail, vWorld.xz * 0.021 + uTime * vec2(0.004, 0.0025)).g;
+    float c2 = texture2D(uDetail, vWorld.xz * 0.055 - uTime * vec2(0.003, 0.005)).g;
+    float hot = smoothstep(0.1, 0.0, abs(c - 0.5)) + 0.7 * smoothstep(0.09, 0.0, abs(c2 - 0.52));
+    lit = mix(vec3(0.24, 0.05, 0.03), vec3(1.0, 0.42, 0.06), clamp(hot, 0.0, 1.0)) + vec3(0.6, 0.45, 0.1) * max(0.0, hot - 0.9);
+  }
+  col = mix(col, lit, vColor.a);
+  if (uGrid.w > 0.0) {
+    vec2 g = abs(fract(vWorld.xz / uGrid.w - 0.5) - 0.5) * uGrid.w;
+    float w = 0.05 + length(vRel) * 0.0016;
+    col += uGrid.rgb * (smoothstep(w * 2.0, w * 0.6, min(g.x, g.y)) + 0.18 * exp(-min(g.x, g.y) * 1.6));
+  }
 #endif
   float dist = length(vRel);
   float f = clamp((dist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
@@ -453,7 +467,16 @@ uniform vec3 uFogColor;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uStars;
+uniform float uMode; // see SKY_MODES in render3d/environment.js
+uniform float uTime;
 varying vec2 vNdc;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
   vec4 a = uInvViewProj * vec4(vNdc, -1.0, 1.0);
   vec4 b = uInvViewProj * vec4(vNdc, 1.0, 1.0);
@@ -462,13 +485,66 @@ void main() {
   vec3 col = h < 0.0 ? uFogColor : mix(uSkyHorizon, uSkyTop, pow(clamp(h, 0.0, 1.0), 0.55));
   col = mix(uFogColor, col, smoothstep(-0.02, 0.12, h));
   float s = max(dot(d, uSunDir), 0.0);
-  col += uSunColor * (pow(s, 900.0) * 3.0 + pow(s, 48.0) * 0.35 + pow(s, 6.0) * 0.12);
+  bool retro = uMode > 2.5 && uMode < 3.5;
+  if (!retro) col += uSunColor * (pow(s, 900.0) * 3.0 + pow(s, 48.0) * 0.35 + pow(s, 6.0) * 0.12);
   if (uStars > 0.0) {
     // Night: a sparse field of twinkle-free stars fixed to the sky.
     vec3 cell = floor(d * 260.0);
     float r = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     float star = step(0.9965, r) * smoothstep(0.04, 0.3, h);
     col += vec3(star * uStars * (0.6 + 0.4 * fract(r * 97.0)));
+  }
+  if (uMode > 0.5 && h > -0.02) {
+    if (uMode < 1.5) {
+      // City: light pollution over the roofs, lit clouds drifting above.
+      float n = noise(d.xz / (h + 0.25) * 2.2 + uTime * 0.01);
+      col += uSkyHorizon * (0.55 * exp(-h * 7.0) + 0.35 * n * exp(-h * 3.0));
+    } else if (uMode < 2.5) {
+      // Northern lights: folded curtains that wander slowly.
+      vec2 p = d.xz / (h + 0.22);
+      float w = p.x * 1.5 + sin(p.y * 1.3 + uTime * 0.11) * 1.1 + noise(p * 1.3 + uTime * 0.04) * 1.8;
+      float curtain = pow(0.5 + 0.5 * sin(w), 7.0) + 0.5 * pow(0.5 + 0.5 * sin(w * 1.7 + 2.0), 9.0);
+      float ray = 0.65 + 0.35 * noise(vec2(w * 9.0, uTime * 0.25));
+      float k = curtain * ray * smoothstep(0.03, 0.22, h) * smoothstep(1.0, 0.35, h);
+      col += mix(vec3(0.12, 0.95, 0.55), vec3(0.45, 0.3, 0.95), smoothstep(0.2, 0.65, h)) * k * 0.62;
+    } else if (retro) {
+      // Striped sunset disc.
+      float r = acos(clamp(dot(d, uSunDir), -1.0, 1.0)) / 0.27;
+      float v = (d.y - uSunDir.y) / 0.27;
+      float gap = step(0.0, v + 0.12) + step(0.16 + 0.34 * clamp(-v, 0.0, 1.0), fract(v * 5.5));
+      float disc = smoothstep(1.0, 0.985, r) * min(1.0, gap);
+      col += vec3(1.0, 0.25, 0.6) * 0.28 * exp(-max(r - 1.0, 0.0) * 2.2);
+      col = mix(col, mix(vec3(1.0, 0.18, 0.55), vec3(1.0, 0.86, 0.3), clamp(v * 0.5 + 0.5, 0.0, 1.0)), disc);
+    } else if (uMode < 4.5) {
+      // The Earth, lit from the sun's side.
+      vec3 e = normalize(vec3(-0.5, 0.36, -0.78));
+      vec3 ex = normalize(cross(vec3(0.0, 1.0, 0.0), e));
+      vec3 ey = cross(e, ex);
+      vec2 q = vec2(dot(d, ex), dot(d, ey)) / 0.17;
+      float rr = dot(q, q);
+      if (rr < 1.0 && dot(d, e) > 0.0) {
+        vec3 n = q.x * ex + q.y * ey - sqrt(1.0 - rr) * e;
+        vec2 g = vec2(atan(q.x, sqrt(1.0 - rr)) + uTime * 0.004, asin(clamp(q.y, -1.0, 1.0)));
+        float land = smoothstep(0.52, 0.6, noise(g * 2.4 + 3.0) * 0.65 + noise(g * 6.0) * 0.35);
+        float cloud = smoothstep(0.5, 0.78, noise(g * vec2(3.0, 6.0) + 9.0) * 0.6 + noise(g * 11.0) * 0.4);
+        vec3 c = mix(vec3(0.06, 0.25, 0.62), vec3(0.2, 0.42, 0.18), land);
+        c = mix(c, vec3(1.0), cloud * 0.85);
+        c += vec3(0.25, 0.5, 1.0) * pow(rr, 4.0) * 0.6;
+        col = c * (0.06 + 1.1 * max(dot(n, uSunDir), 0.0));
+      } else {
+        col += vec3(0.2, 0.45, 1.0) * 0.5 * exp(-(sqrt(rr) - 1.0) * 9.0) * step(0.0, dot(d, e));
+        // The Milky Way.
+        float band = exp(-pow(dot(d, normalize(vec3(0.6, 0.5, 0.45))) * 4.5, 2.0));
+        col += vec3(0.28, 0.27, 0.36) * band * (0.35 + 0.65 * noise(d.xy * 7.0 + d.z * 5.0)) * 0.6 * uStars;
+      }
+    } else {
+      // Smoke: dark banks, lit from below.
+      vec2 p = d.xz / (h + 0.18);
+      float n = noise(p * 1.1 + uTime * 0.012) * 0.6 + noise(p * 2.9 - uTime * 0.02) * 0.4;
+      float bank = smoothstep(0.35, 0.75, n) * smoothstep(0.0, 0.2, h);
+      col = mix(col, mix(uSkyHorizon * 0.55, uSkyTop * 0.75, smoothstep(0.0, 0.5, h)), bank * 0.8);
+      col += uSkyHorizon * smoothstep(0.55, 0.3, n) * exp(-h * 5.0) * 0.35;
+    }
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
