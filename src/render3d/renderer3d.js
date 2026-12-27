@@ -46,7 +46,7 @@ import { ANIMAL_MODELS } from './animals.js';
 import { ANIMALS } from '../data/animals.js';
 import { nitroColour } from '../data/vehicles.js';
 import { PROP_MODELS } from './props.js';
-import { PROP_KINDS } from '../data/props.js';
+import { propKindsOf } from '../data/props.js';
 import { installWorldRendering, buildArch } from './worldRenderer.js';
 import { ROAD_HALF } from '../world/openWorld.js';
 import { Particles, Weather, FX_FLOATS, RIBBON_SAMPLES } from './particles.js';
@@ -283,7 +283,7 @@ export class Renderer3D {
     this.starMesh = uploadMesh(gl, starModel());
     this.coneMesh = uploadMesh(gl, MODEL_BUILDERS.cone());
     this.propMeshes = {};
-    for (const k of PROP_KINDS[track.def.id] || []) this.propMeshes[k] = uploadMesh(gl, PROP_MODELS[k]());
+    for (const k of propKindsOf(track.def)) this.propMeshes[k] = uploadMesh(gl, PROP_MODELS[k]());
     this.animalMeshes = {};
     for (const a of ANIMALS) if (a.map === track.def.id) this.animalMeshes[a.id] = uploadMesh(gl, ANIMAL_MODELS[a.id]());
     const b = this.terrain.bounds;
@@ -1327,6 +1327,7 @@ export class Renderer3D {
     gl.uniform1f(U.uWater, 0);
     if (U.uGrid) gl.uniform4fv(U.uGrid, NO_GRID);
     if (U.uWet) gl.uniform1f(U.uWet, pal.wet || 0);
+    if (U.uFrost) gl.uniform1f(U.uFrost, 0);
     gl.uniform1f(U.uShadowOn, this.shadowsOn ? 1 : 0);
     gl.uniform1f(U.uShadowTexel, sm ? 1 / sm.size : 0);
     gl.uniform1f(U.uShadowSoft, this.quality.shadowSoft || 0);
@@ -1758,6 +1759,11 @@ export class Renderer3D {
       const dz = L.p[2] - this.eye[2];
       if (dx * dx + dz * dz > 180 * 180) continue;
       out.push({ x: L.p[0], y: L.p[1], z: L.p[2], rx: [L.R[0] * 6, 0, L.R[2] * 6], rz: [L.T[0] * 6, 0, L.T[2] * 6], r: L.c ? L.c[0] : 1, g: L.c ? L.c[1] : 0.8, b: L.c ? L.c[2] : 0.45, a: L.c ? 0.55 : 0.75 });
+    }
+    for (const o of session.fun.props) {
+      if (o.kind !== 'lantern' || o.hitTime >= 0) continue;
+      this.track.frame(o.z, o.x, fr, o.route || 0);
+      if (this.near(fr.pos, 90)) out.push({ x: fr.pos[0], y: fr.pos[1] + 0.06, z: fr.pos[2], rx: [fr.R[0] * 1.9, 0, fr.R[2] * 1.9], rz: [fr.T[0] * 1.9, 0, fr.T[2] * 1.9], r: 1, g: 0.55, b: 0.15, a: 0.7 });
     }
     void f;
     return out;

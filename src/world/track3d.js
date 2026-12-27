@@ -6,7 +6,7 @@
 // World axes: x = east, y = up, z = south (so "north" on the map is -z).
 // Simulation units: 240 units = 1 metre (handling values were tuned in units).
 
-import { PROP_KINDS } from '../data/props.js';
+import { propKindsOf } from '../data/props.js';
 import { buildRoutes, installRoutes } from './routes.js';
 import { layoutFeatures } from './layoutFeatures.js';
 import { clamp, mulberry32, wrap } from '../core/util.js';
@@ -401,8 +401,8 @@ function placeScenery(def, segments) {
  * rails, ramps and solid scenery. Positions are fixed per map (seeded).
  */
 function placeProps(def, segments, mpu) {
-  const kinds = PROP_KINDS[def.id];
-  if (!kinds) return [];
+  const kinds = propKindsOf(def);
+  if (!kinds.length) return [];
   const rand = mulberry32((def.seed || 1) * 7 + 3);
   const count = segments.length;
   const SL = def.segmentLength;

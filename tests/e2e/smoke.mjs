@@ -407,6 +407,7 @@ if (section('backup')) {
     assert.equal(rows.length, 2);
     assert.match(rows[0], /Sunny Valley/);
     assert.match(rows[1], /A made-up problem/);
+    await page.$eval('#log-text', (n) => n.scrollIntoView({ block: 'center' }));
     if (shots) await page.screenshot({ path: `${shots}/settings-log.png` });
   });
   await check('the report can be copied and says what the device is', async () => {
@@ -435,6 +436,8 @@ if (section('backup')) {
   await check('a backup is made as a file and as text', async () => {
     await grownup(page);
     assert.match(await page.textContent('#backup-text'), /No backup yet/);
+    await page.$eval('#backup-text', (n) => n.scrollIntoView({ block: 'center' }));
+    if (shots) await page.screenshot({ path: `${shots}/settings-backup.png` });
     const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => matchMedia('(pointer: coarse)').matches && (navigator.canShare = undefined)).then(() => page.click('#backup-save'))]);
     assert.match(file.suggestedFilename(), /^pocket-racers-\d{4}-\d\d-\d\d\.txt$/);
     await page.click('#backup-copy');
@@ -465,6 +468,7 @@ if (section('backup')) {
     });
   await check('a new device takes over a backup before the first drive', async () => {
     await p2.click('#btn-have-backup');
+    if (shots) await p2.screenshot({ path: `${shots}/restore-empty.png` });
     await p2.fill('#restore-text', 'nonsense');
     await p2.waitForFunction(() => document.getElementById('restore-error').textContent.includes('not a Pocket Racers backup'));
     await p2.fill('#restore-text', code.slice(0, 200));
@@ -501,6 +505,118 @@ if (section('backup')) {
     assert.deepEqual(errors2, []);
   });
   await two.close();
+}
+
+// ---------------------------------------------------- seasonal events
+if (section('season')) {
+  const { context, page, errors } = await open({ width: 844, height: 390 }, '', 'low', { scale: 1 });
+  const on = (date) =>
+    page.evaluate((d) => {
+      const G = window.__pocketRacers;
+      G.daily.now = () => new Date(d);
+      G.go('title');
+    }, date);
+  await check('out of season there is no sign of it', async () => {
+    await on('2026-06-15T12:00');
+    assert.ok(await page.isHidden('#btn-season'));
+    await page.click('#btn-today');
+    assert.equal(await page.$('#today-tabs [data-value=season]'), null);
+    await page.click('#today-back');
+  });
+  await check('Halloween: the chip, five runs and the prizes', async () => {
+    await on('2026-10-31T12:00');
+    assert.match(await page.textContent('#btn-season'), /Fright Nights0\/15/);
+    await page.click('#btn-season');
+    assert.equal(await page.$$eval('.season-runs .event-card', (l) => l.length), 5);
+    assert.equal(await page.$$eval('.season-prizes li', (l) => l.length), 5);
+    assert.equal(await page.textContent('#today-hint'), '3 days left');
+    if (shots) await page.screenshot({ path: `${shots}/season-halloween.png` });
+  });
+  /** Start a run, drive a moment, then call it won. */
+  const win = async (slug, place = 1) => {
+    await page.click(`.season-runs [data-event$=":${slug}"]`);
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    const seen = await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      for (let i = 0; i < 600; i++) G.loop.update(1 / 120);
+      G.loop.render(1, 1 / 60, 1 / 60);
+      const { def } = G.session.track;
+      return { weather: G.renderer.weather?.kind, props: [...new Set(G.session.fun.props.filter((p) => !p.gate).map((p) => p.kind))].sort(), id: def.id };
+    });
+    if (shots) await page.screenshot({ path: `${shots}/season-${slug}.png` });
+    await page.evaluate((place) => {
+      const G = window.__pocketRacers;
+      const R = G.race;
+      const names = ['A', 'B', 'C', 'D', 'E'];
+      names.splice(place - 1, 0, 'You');
+      R.results = { place, total: 6, time: 90, bestLap: 44, standings: names.map((name, i) => ({ name, car: '', place: i + 1, time: 90 + i, player: name === 'You', eliminated: false })) };
+      R.phase = 'finished';
+      G.showResults();
+    }, place);
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'results');
+    return seen;
+  };
+  const leave = async () => {
+    await page.click('#results-events');
+    const got = [];
+    while (await page.isVisible('#screen-reward')) {
+      got.push(await page.textContent('#reward-title'));
+      await page.click('#reward-ok');
+    }
+    return got;
+  };
+  await check('a familiar track is dressed up, and stars win a sticker', async () => {
+    const a = await win('lantern');
+    assert.deepEqual(a, { weather: 'leaves', props: ['lantern', 'pumpkin'], id: 'autumn-woods' });
+    assert.match(await page.textContent('#results-points'), /3 stars in Fright Nights/);
+    assert.equal(await page.textContent('#results-next span'), 'Next');
+    await leave();
+    assert.ok(await page.isVisible('.season-runs'), 'back on the season page');
+    const b = await win('jungle');
+    assert.equal(b.weather, 'leaves');
+    const got = await leave();
+    assert.ok(got.includes('Jack-o’-lantern sticker'), got.join());
+    assert.match(await page.textContent('.season-prizes h3'), /6 of 15 stars/i);
+  });
+  await check('the garage offers what was won and locks the rest', async () => {
+    await page.click('#today-back');
+    await page.click('#btn-garage');
+    await page.click('#screen-garage [data-tab=pattern]');
+    const locked = await page.$$eval('#screen-garage .to-win', (l) => l.map((b) => b.dataset.value).sort());
+    assert.deepEqual(locked, ['cauldron', 'gingerbread', 'haunt', 'knit', 'snowman']);
+    const look = () => page.evaluate(() => window.__pocketRacers.garage.custom(window.__pocketRacers.garage.selected));
+    await page.click('.pics [data-value=haunt]');
+    assert.notEqual((await look()).livery, 'haunt');
+    await page.click('.stickers [data-value=lantern]');
+    assert.ok(Object.values(await look()).includes('lantern'));
+    await page.click('#garage-back');
+  });
+  await check('the ordinary track is itself again', async () => {
+    await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      G.startEvent(G.quickEvent({ track: 'autumn-woods', mode: 'race', laps: 1, difficulty: 'easy' }));
+    });
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    assert.ok(!(await page.evaluate(() => window.__pocketRacers.session.track.def.env.night)));
+    await home(page);
+  });
+  await check('winter runs into January; stars and prizes survive a reload', async () => {
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    await on('2027-01-06T20:00');
+    assert.match(await page.textContent('#btn-season'), /Winter Lights0\/15/);
+    await page.click('#btn-season');
+    assert.equal(await page.textContent('#today-hint'), 'Last day');
+    const w = await win('lagoon', 2);
+    assert.deepEqual(w, { weather: 'snow', props: ['gift'], id: 'tropical-paradise-1' });
+    await leave();
+    const record = await page.evaluate(() => JSON.parse(localStorage.getItem('pocketracers.player@fox')).season);
+    assert.deepEqual(record, { 'halloween-2026:lantern': 3, 'halloween-2026:jungle': 3, 'winter-2026:lagoon': 2 });
+    await on('2027-01-07T08:00');
+    assert.ok(await page.isHidden('#btn-season'));
+  });
+  await check('no console errors (season)', async () => assert.deepEqual(errors, []));
+  await context.close();
 }
 
 // ------------------------------------------------------ players + lock

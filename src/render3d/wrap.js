@@ -52,6 +52,10 @@ const disc = (c, x, y, r, fill) => {
   c.arc(x, y, r, 0, TAU);
   c.fill();
 };
+/** One repeat of the knitted chart, bottom row first. */
+const KNIT = [
+  '............', '#.#.#.#.#.#.', '............', '+++.....+++.', '.+.+...+.+..', '..+.+.+.+...', '+..+.o.+..+.', '..+.+.+.+...', '.+.+...+.+..', '+++.....+++.', '............', '#.#.#.#.#.#.', '............', 'o...o...o...', '.o.o.o.o.o.o', '..o...o...o.',
+];
 /** Closed smooth outline through points. */
 const blob = (c, pts, fill) => {
   const n = pts.length;
@@ -453,6 +457,41 @@ const PAINT = {
       });
     }
     c.stroke();
+  },
+  haunt(c, V, k, r, P2D) {
+    const bat = new P2D('M50 42C46 34 42 34 40 30L38 40C28 30 14 30 2 40C12 42 16 50 18 60C26 54 34 56 38 64C42 60 46 62 50 72C54 62 58 60 62 64C66 56 74 54 82 60C84 50 88 42 98 40C86 30 72 30 62 40L60 30C58 34 54 34 50 42Z');
+    const night = c.createLinearGradient(0, V.v0, 0, V.v1);
+    night.addColorStop(V.side ? 1 : 0, mix(k.b, '#000000', 0.55));
+    night.addColorStop(V.side ? 0 : 1, V.side ? k.b : mix(k.b, '#000000', 0.55));
+    fillAll(c, V, night);
+    const upright = V.side ? Math.PI : -Math.PI / 2;
+    scatter(V, r, 0.52, (u, v, n) => {
+      if (n % 7 === 5) {
+        // A crescent moon.
+        disc(c, u, v, 0.09, k.s);
+        disc(c, u + 0.045, v + 0.02, 0.078, mix(k.b, '#000000', 0.4));
+      } else art(c, bat, u, v, 0.5 + r() * 0.24, n % 3 ? k.a : '#f4f6fa', upright + (r() - 0.5) * 0.7);
+    });
+  },
+  knit(c, V, k) {
+    // A jumper: bands of a stitched chart, two threads on the body colour.
+    const s = 0.052;
+    const rows = Math.ceil((V.v1 - V.v0) / s);
+    const pale = contrastTo(k);
+    for (let j = 0; j < rows; j++) {
+      const line = KNIT[j % KNIT.length];
+      const v = V.v0 + j * s;
+      for (let i = Math.floor(V.u0 / s); i * s < V.u1; i++) {
+        const t = line[((i % line.length) + line.length) % line.length];
+        const u = i * s;
+        // Each stitch is a little V.
+        const w = s * 0.5;
+        const h = s * 0.42;
+        const col = t === '#' ? k.a : t === '+' ? pale : t === 'o' ? k.s : mix(k.b, '#000000', 0.1);
+        poly(c, [[u, v + h], [u + w, v], [u + w, v + s * 0.8], [u, v + h + s * 0.8]], col);
+        poly(c, [[u + s, v + h], [u + w, v], [u + w, v + s * 0.8], [u + s, v + h + s * 0.8]], col);
+      }
+    }
   },
   hex(c, V, k, r) {
     const s = 0.15;

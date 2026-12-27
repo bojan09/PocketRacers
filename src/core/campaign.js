@@ -11,6 +11,7 @@ import { MODES } from '../data/modes.js';
 import { WORLD_BY_ID, opensAt } from '../data/worlds/index.js';
 import { TRACK_BY_ID } from '../data/tracks/index.js';
 import { TOKENS_PER_TRACK } from '../world/layoutFeatures.js';
+import { SEASON_BY_ID, SEASON_MAX, rewardsBetween, seasonStars } from '../data/seasons.js';
 import { newPrizes } from '../data/unlocks.js';
 import { settle, scoreCredits, levelUpCredits } from './rewards.js';
 
@@ -141,7 +142,7 @@ export class Campaign {
     const time = r.eliminated || r.challenge ? null : r.time;
 
     // Stars count once; everything else pays like a quick race.
-    const rec = ladder ? career.record(e.id, stars, time) : { newStars: 0 };
+    const rec = ladder ? career.record(e.id, stars, time) : e.season ? this.seasonRun(e, stars) : { newStars: 0 };
     let streak = 0;
     if (rivals && e.mode !== 'timetrial') {
       streak = won ? player.count('streak') : ((player.stats.streak = 0), 0);
@@ -150,10 +151,16 @@ export class Campaign {
     }
     // The event of the day pays in full once a day.
     const today = e.day && stars > 0 && daily.claimEvent(e.day);
-    const pay = settle({ event: ladder || today ? e : { ...e, quick: true }, stars, newStars: ladder ? rec.newStars : today ? stars : 0, results: r, score, streak: won ? streak : 0 });
+    const pay = settle({ event: ladder || today || e.season ? e : { ...e, quick: true }, stars, newStars: today ? stars : rec.newStars, results: r, score, streak: won ? streak : 0 });
     if (today) pay.lines.push({ text: 'Event of the day', ...DAY_PRIZE, credits: DAY_PRIZE.credits * (e.weekend ? 2 : 1) });
 
-    const best = records.add(e.track, e.mode, r.challenge ? { score: r.score, medal: stars, won } : { time: time ?? 0, lap: r.bestLap, laps: e.laps, medal: rivals ? 0 : stars, won });
+    for (const p of rec.prizes || []) {
+      if (p.credits) pay.lines.push({ text: `${p.stars} stars in ${SEASON_BY_ID[e.variant].name}`, credits: p.credits, xp: 100 });
+      else this.pending.push({ kind: 'look', key: p.livery ? 'livery' : 'sticker', id: p.livery || p.sticker, from: SEASON_BY_ID[e.variant].name });
+    }
+
+    // A track in seasonal dress drives differently, so it sets no records.
+    const best = e.season ? { best: false, lap: false, first: false, medal: 0 } : records.add(e.track, e.mode, r.challenge ? { score: r.score, medal: stars, won } : { time: time ?? 0, lap: r.bestLap, laps: e.laps, medal: rivals ? 0 : stars, won });
 
     // Lifetime numbers behind trophies, feats and daily goals.
     if (!r.eliminated && !r.challenge) {
@@ -186,6 +193,20 @@ export class Campaign {
     this.prizes();
     this.save();
     return { event: e, results: r, stars, won, newStars: rec.newStars, best, lines: pay.lines, credits, xp, streak, cup, before, after: { level: player.level, progress: player.levelProgress } };
+  }
+
+  /** Seasonal stars: the best of each run counts; totals win the prizes. */
+  seasonRun(e, stars) {
+    const { player } = this;
+    const key = `${e.season}:${e.slug}`;
+    const before = seasonStars(player.season, e.season);
+    const newStars = Math.max(0, stars - (player.season[key] || 0));
+    if (!newStars) return { newStars: 0 };
+    player.season[key] = stars;
+    player.dirty = true;
+    const now = Math.min(SEASON_MAX, before + newStars);
+    this.achievements.max('seasonStars', now);
+    return { newStars, prizes: rewardsBetween(SEASON_BY_ID[e.variant], before, now) };
   }
 
   /** Add a championship round; after the last one, hand out the trophy. */

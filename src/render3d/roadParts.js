@@ -322,6 +322,28 @@ const PATCH_LOOK = {
   snow: { c: null, rim: null, spec: 0.1, glow: 0 },
 };
 
+/** A string of coloured bulbs between two poles, across the road. */
+export function addBulbs(mb, s, F, RW, colours, turn) {
+  const X = 1.36 * RW;
+  const top = 6.8;
+  const n = 14;
+  mb.material(0.2, 0);
+  for (const side of [-1, 1]) {
+    const p = F(s, side * X, top / 2 - 0.8);
+    mb.box(p[0], p[1], p[2], 0.09, top / 2 + 0.8, 0.09, [0.16, 0.18, 0.24]);
+  }
+  const at = (k) => F(s, X * ((2 * k) / n - 1), top - 1.5 * (1 - ((2 * k) / n - 1) ** 2));
+  for (let k = 0; k < n; k++) {
+    const a = at(k);
+    const b = at(k + 1);
+    const up = (p, h) => [p[0], p[1] + h, p[2]];
+    mb.quad(a, b, up(b, 0.05), up(a, 0.05), [0.1, 0.11, 0.15]);
+    mb.quad(up(a, 0.05), up(b, 0.05), b, a, [0.1, 0.11, 0.15]);
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 0.17, (a[2] + b[2]) / 2];
+    mb.box(m[0], m[1], m[2], 0.13, 0.17, 0.13, colours[(k + turn) % colours.length], 1, 0.5);
+  }
+}
+
 /** A puddle, ice sheet, sand drift...: an uneven blob laid on the road. */
 export function addPatch(mb, q, at, P, C) {
   const L = PATCH_LOOK[q.kind];

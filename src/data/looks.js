@@ -1,10 +1,11 @@
 // Everything a vehicle can be dressed up with: paint, finishes, patterns,
 // stickers, race numbers, wheels, tyres, glows and bolt-on parts. All of it
-// is free and purely visual. The random-look generator lives here too, so
+// is purely visual, and free but for the few things won in seasonal events. The random-look generator lives here too, so
 // the garage button and the computer-driven rivals share it.
 
 import { MOUNTS } from './mounts.js';
-import { STICKER_IDS } from './stickers.js';
+import { SEASON_LOOKS } from './seasons.js';
+import { SEASON_STICKERS, STICKER_IDS } from './stickers.js';
 
 // ------------------------------------------------------------- colours
 
@@ -77,6 +78,7 @@ export const PATTERNS = {
   tiger: 'Tiger', zebra: 'Zebra', leopard: 'Leopard', giraffe: 'Giraffe', cow: 'Moo', scales: 'Dragon scales', web: 'Spider web', hex: 'Hexagons',
   circuit: 'Circuit', carbon: 'Carbon', galaxy: 'Galaxy', clouds: 'Clouds', stars: 'Stars', hearts: 'Hearts', dots: 'Polka dots', bubbles: 'Bubbles',
   flowers: 'Flowers', confetti: 'Confetti', splatter: 'Splatter', drips: 'Drips', stickerbomb: 'Sticker bomb',
+  haunt: 'Bats', knit: 'Knitted jumper', // won in seasonal events
 };
 
 // -------------------------------------------------------------- stickers
@@ -84,7 +86,7 @@ export const PATTERNS = {
 /** Where stickers go. Each spot takes one sticker or the race number. */
 export const STICKER_SPOTS = { stDoor: 'Doors', stRear: 'Back sides', stHood: 'Bonnet', stRoof: 'Roof' };
 const SPOT_MOUNT = { stDoor: 'door', stRear: 'quarter', stHood: 'hoodArt', stRoof: 'roofArt' };
-export const STICKER_CHOICES = ['none', 'number', ...STICKER_IDS];
+export const STICKER_CHOICES = ['none', 'number', ...STICKER_IDS, ...SEASON_STICKERS];
 export const STICKER_SIZES = { small: 0.78, medium: 1.05, large: 1.35 };
 export const NUMBER_STYLES = { roundel: 'Roundel', block: 'Block', outline: 'Outline', plate: 'Plate' };
 
@@ -257,13 +259,15 @@ export const LOOK_GROUPS = {
  * one sticker, different wheels, and a handful of bolt-ons.
  * @param rng   () => 0..1
  * @param calm  fewer silly parts (used for the computer-driven rivals)
+ * @param won   seasonal looks to draw from as well ('livery:knit', ...)
  */
-export function randomLook(v, rng = Math.random, { calm = false } = {}) {
+export function randomLook(v, rng = Math.random, { calm = false, won = new Set() } = {}) {
   const pick = (a) => a[Math.floor(rng() * a.length)];
   const maybe = (p, a, no) => (rng() < p ? pick(a) : no);
   const [body, accent, stripe, rim] = randomPalette(rng);
   // Never the vehicle's own pattern or rims, or a shuffle might not show.
-  const patterns = Object.keys(PATTERNS).filter((p) => p !== 'clean' && p !== v.livery);
+  const patterns = Object.keys(PATTERNS).filter((p) => p !== 'clean' && p !== v.livery && (!SEASON_LOOKS[`livery:${p}`] || won.has(`livery:${p}`)));
+  const stickers = [...STICKER_IDS, ...SEASON_STICKERS.filter((s) => won.has(`sticker:${s}`))];
   const look = {
     body,
     accent,
@@ -291,7 +295,7 @@ export function randomLook(v, rng = Math.random, { calm = false } = {}) {
   for (const spot of spots) {
     let id = 'none';
     if (spot === sure || rng() < (calm ? 0.25 : 0.5)) {
-      do id = rng() < 0.18 ? 'number' : pick(STICKER_IDS);
+      do id = rng() < 0.18 ? 'number' : pick(stickers);
       while (used.has(id));
       used.add(id);
     }

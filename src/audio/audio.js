@@ -223,10 +223,10 @@ export class GameAudio {
    * What is going on: 'menu', 'race' (with a track definition, or the id of
    * an open world) or 'results'. Picks the music and the ambience.
    */
-  scene(name, place = null) {
+  scene(name, place = null, song = null) {
     if (name === 'race') {
       const w = place.world && WORLD_BY_ID[place.world];
-      this.song = w ? w.music : CLASSIC_SONGS[place.id] || 'drive';
+      this.song = song || (w ? w.music : CLASSIC_SONGS[place.id] || 'drive');
       this.place = w ? w.ambience : CLASSIC_PLACES[place.id] || 'country';
     } else if (name === 'menu') {
       this.song = 'menu';

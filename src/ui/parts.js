@@ -10,6 +10,9 @@ import { VEHICLE_THUMBS } from '../data/thumbs.js';
 import { VEHICLE_BY_ID } from '../data/vehicles.js';
 import { FAMILIES } from '../data/vehicleFamilies.js';
 import { rewards } from '../data/events.js';
+import { PATTERNS } from '../data/looks.js';
+import { STICKERS, stickerSvg } from '../data/stickers.js';
+import { paintPatternSwatch } from '../render3d/wrap.js';
 
 export const $ = (id) => document.getElementById(id);
 export const MEDALS = ['', 'bronze', 'silver', 'gold'];
@@ -45,6 +48,15 @@ export function describe(e) {
   if (DIFFICULTIES[e.difficulty]) bits.push(DIFFICULTIES[e.difficulty]);
   return bits.join(' · ');
 }
+
+/** Picture of something won in a season: a sticker, or a pattern in its best colours. */
+export function lookPic(kind, id) {
+  if (kind === 'sticker') return el('span', { class: 'look-pic', html: stickerSvg(id, { accent: '#ffcc29', stripe: '#ffffff' }) });
+  const c = el('canvas', { class: 'look-pic', width: 168, height: 100 });
+  paintPatternSwatch(c.getContext('2d'), c.width, c.height, id, id === 'knit' ? { body: '#a4133c', accent: '#f4f6fa', stripe: '#ffbe0b' } : { body: '#5b21b6', accent: '#0b0d12', stripe: '#ffbe0b' });
+  return c;
+}
+export const lookName = (kind, id) => (kind === 'sticker' ? `${STICKERS[id].name} sticker` : `${PATTERNS[id]} pattern`);
 
 /** What gold takes, for modes won by score or time. */
 export function goldText(e, car) {

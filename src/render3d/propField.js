@@ -165,6 +165,8 @@ export class PropField {
     if (!this.kinds.length) return;
     const inst = r.inst && r.propProg;
     if (inst) r.useLit(r.propProg);
+    const frost = r.env.frost || 0; // snow lying on everything
+    if (frost) gl.uniform1f(r.cur.uniforms.uFrost, frost);
     for (const k of this.kinds) {
       for (const [mesh, at, n] of [
         [k.near, k.nearAt, k.nearN],
@@ -186,6 +188,7 @@ export class PropField {
         }
       }
     }
+    if (frost) gl.uniform1f(r.cur.uniforms.uFrost, 0);
     if (inst) r.useLit(r.lit);
   }
 

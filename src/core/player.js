@@ -50,6 +50,7 @@ export class Player {
     this.tokens = numbers(raw.tokens, 255); // track id -> bit per hidden token
     this.routes = numbers(raw.routes, 255); // track id -> bit per shortcut taken
     this.stats = numbers(raw.stats); // lifetime counters
+    this.season = numbers(raw.season, 3); // 'winter-2026:lagoon' -> stars
     this.cupRun = cupRun(raw.cupRun); // the championship being driven, if any
     this.favourites = strings(raw.favourites);
     this.seen = strings(raw.seen); // vehicles looked at since they unlocked
@@ -119,9 +120,9 @@ export class Player {
 
   save() {
     if (!this.dirty) return;
-    const { xp, cups, feats, tokens, routes, stats, cupRun, favourites, seen } = this;
+    const { xp, cups, feats, tokens, routes, stats, season, cupRun, favourites, seen } = this;
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, cupRun, favourites, seen }));
+      this.storage?.setItem(KEY, JSON.stringify({ v: 1, xp, cups, feats, tokens, routes, stats, season, cupRun, favourites, seen }));
       this.dirty = false;
     } catch {
       /* full or blocked: keep in memory */

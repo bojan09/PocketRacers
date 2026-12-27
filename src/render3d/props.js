@@ -132,6 +132,29 @@ function pumpkin() {
   return m;
 }
 
+/** A carved pumpkin with a candle in it. */
+function lantern() {
+  const m = pumpkin();
+  m.material(0, 0);
+  const glow = C('#ffc13a');
+  const face = (pts) => {
+    // On both sides, so there is always a grin to see.
+    for (const z of [1, -1]) {
+      const p = pts.map(([x, y]) => [x * z, y, z * (0.43 - Math.abs(x) * 0.36 - Math.abs(y - 0.33) * 0.12)]);
+      m.quad(p[0], p[1], p[2], p[3], glow, 1);
+    }
+  };
+  for (const s of [-1, 1]) face(s > 0 ? [[0.05, 0.39], [0.2, 0.39], [0.14, 0.52], [0.12, 0.52]] : [[-0.2, 0.39], [-0.05, 0.39], [-0.12, 0.52], [-0.14, 0.52]]);
+  face([[-0.03, 0.31], [0.03, 0.31], [0.005, 0.37], [-0.005, 0.37]]);
+  for (let k = 0; k < 6; k++) {
+    // A zigzag mouth.
+    const x = -0.21 + k * 0.07;
+    const y = 0.17 + Math.abs(k - 2.5) * 0.025;
+    face([[x, y + (k % 2 ? 0.03 : 0)], [x + 0.07, y + (k % 2 ? 0 : 0.03)], [x + 0.07, y + 0.09], [x, y + 0.09]]);
+  }
+  return m;
+}
+
 function donut() {
   // Pink-iced ring doughnut standing on its edge, sprinkles on top.
   const m = new MeshBuilder();
@@ -230,6 +253,7 @@ export const PROP_MODELS = {
   ball,
   cone,
   pumpkin,
+  lantern,
   donut,
   cupcake,
   egg,

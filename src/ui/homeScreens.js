@@ -15,7 +15,7 @@ function avatarEl(id, tag = 'span') {
 }
 
 /** Everything on the home screen that changes: player, level, next race. */
-export function updateHome({ profile, player, progress, achievements, car, next, nextWhere, worldsOpen, daily, dayOpen }) {
+export function updateHome({ profile, player, progress, achievements, car, next, nextWhere, worldsOpen, daily, dayOpen, season }) {
   const a = AVATARS[profile];
   $('home-avatar').textContent = a ? a.icon : '';
   $('home-avatar').style.setProperty('--c', a ? a.color : '#98a5ba');
@@ -29,6 +29,11 @@ export function updateHome({ profile, player, progress, achievements, car, next,
   const left = daily.daily.length - daily.done;
   $('home-today').textContent = left ? `${daily.done} of ${daily.daily.length} done` : dayOpen ? 'Event of the day' : 'All done today';
   $('btn-today').classList.toggle('fresh', dayOpen || left > 0);
+  $('btn-season').hidden = !season;
+  if (season) {
+    $('btn-season').style.setProperty('--season', season.colour);
+    $('btn-season').innerHTML = `${icon(season.icon)}<span>${season.name}</span><b>${season.have}/${season.max}${icon('star')}</b>`;
+  }
 }
 
 /** What a new player can say about their driving: [id, icon, name, what it means]. */

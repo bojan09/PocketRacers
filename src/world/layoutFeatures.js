@@ -168,6 +168,7 @@ export function layoutFeatures(def, segments, segM, routes) {
   // --- Smashable obstacles: verge groups, a few on the road, shortcut gates --------
   const smash = [];
   const kinds = def.smash || [];
+  const modelOf = (kind) => (def.propKinds?.includes(kind) ? null : kind); // null: built in, not from the pack
   const clearSide = (i, side) => {
     const s = at(i);
     return !s.tunnel && !s.bridge && !s.elevated && !s.rail && s.fork !== side && s.nearRoute !== side;
@@ -182,7 +183,7 @@ export function layoutFeatures(def, segments, segM, routes) {
       const x = side * (1.16 + rand() * 0.2);
       let ok = true;
       for (let k = -2; k <= n * gap + 2 && ok; k++) ok = clearSide(i + k, side);
-      if (ok) for (let k = 0; k < n; k++) smash.push({ z: ((i + k * gap) % count) * SL, x: x + (rand() - 0.5) * 0.12, kind, yaw: rand() * 6.28, model: kind });
+      if (ok) for (let k = 0; k < n; k++) smash.push({ z: ((i + k * gap) % count) * SL, x: x + (rand() - 0.5) * 0.12, kind, yaw: rand() * 6.28, model: modelOf(kind) });
       i += S(ok ? 30 + rand() * 34 : 7);
     }
     // On the racing line: optional points for tough cars, a small slow-down for others.
@@ -191,7 +192,7 @@ export function layoutFeatures(def, segments, segM, routes) {
       if (j < 0) continue;
       claim(j, S(8));
       const x0 = (rand() - 0.5) * 0.9;
-      for (const dx of [-0.16, 0.16]) smash.push({ z: j * SL, x: x0 + dx, kind: kinds[k % kinds.length], yaw: rand() * 6.28, model: kinds[k % kinds.length], road: true });
+      for (const dx of [-0.16, 0.16]) smash.push({ z: j * SL, x: x0 + dx, kind: kinds[k % kinds.length], yaw: rand() * 6.28, model: modelOf(kinds[k % kinds.length]), road: true });
     }
   }
   for (const r of routes) {

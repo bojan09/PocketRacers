@@ -7,7 +7,7 @@ import { hexToRgb, mat4 } from '../gl/math.js';
 import { mulberry32 } from '../core/util.js';
 import { MODEL_BUILDERS, grassTuft } from './models.js';
 import { rampLift } from '../world/track3d.js';
-import { RAILS, HILL_TUNNELS, addTunnel, addTunnelBlock, addBlockPortal, addDeck, addPillar, addRoute, addPatch, addZone, partColours } from './roadParts.js';
+import { RAILS, HILL_TUNNELS, addTunnel, addTunnelBlock, addBlockPortal, addDeck, addPillar, addRoute, addPatch, addZone, addBulbs, partColours } from './roadParts.js';
 
 export const CHUNK = 60; // segments per chunk
 const STEP = 2; // segments per road strip
@@ -60,6 +60,8 @@ export function buildTrackChunks(track, terrain) {
     return models[kind][Math.floor(rand() * models[kind].length)];
   };
   const animated = [];
+  const bulbs = (style.bulbs || []).map(hexToRgb);
+  const bulbGap = Math.round(46 / (track.segmentLength * track.metresPerUnit));
   const m = mat4.create();
   // Verge tufts: green grass, dry desert grass, or none (snow, city).
   const tuftKind = track.def.env?.tufts ?? 'grass';
@@ -194,6 +196,12 @@ export function buildTrackChunks(track, terrain) {
       addBoostPad(mb, b, at, P);
     }
 
+    if (style.bulbs) {
+      for (let i = Math.ceil(c0 / bulbGap) * bulbGap; i < c1; i += bulbGap) {
+        const s = at(i);
+        if (!s.tunnel && !s.bridge && !s.elevated && !s.fork && !s.nearRoute && !s.gantry && i > 8) addBulbs(mb, s, F, RW, bulbs, i / bulbGap);
+      }
+    }
     for (const q of track.patches || []) if (q.seg >= c0 && q.seg < c1) addPatch(mb, q, at, P, C);
     for (const z of track.zones || []) if (z.kind === 'lowgrav') addZone(mb, z, c0, c1, track.segmentLength, at, P);
 

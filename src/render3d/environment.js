@@ -164,4 +164,4 @@ export function buildSkyline(kind, pal, center, radius, edge, seed = 5) {
 }
 
 /** Sky shader modes, by the name a map's env.sky uses. */
-export const SKY_MODES = { city: 1, aurora: 2, retro: 3, earth: 4, ash: 5 };
+export const SKY_MODES = { city: 1, aurora: 2, retro: 3, earth: 4, ash: 5, moon: 6 };

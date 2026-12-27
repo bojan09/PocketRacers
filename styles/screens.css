@@ -353,6 +353,7 @@
   color: var(--signal);
 }
 .screen .play-btn {
+  justify-self: start;
   min-width: 268px;
   min-height: 66px;
   display: flex;
@@ -439,6 +440,18 @@
 .chip-btn .ico {
   font-size: 16px;
   color: var(--signal);
+}
+.chip-btn b {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+#btn-season .ico {
+  color: var(--season);
+}
+#btn-season b .ico {
+  font-size: 12px;
 }
 .home-start {
   display: none;
@@ -1043,6 +1056,134 @@
 }
 .day-car .car-pic {
   width: 78px;
+}
+
+/* Seasonal events: the runs, and what their stars win. */
+.season-runs {
+  display: grid;
+  gap: 6px;
+}
+.season-runs .mode {
+  color: var(--season);
+}
+.season-prizes {
+  display: grid;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: var(--r);
+  background: var(--bg-2);
+  border-top: 3px solid var(--season);
+}
+.season-prizes .kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--season);
+}
+.season-prizes h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 23px;
+}
+.season-prizes h3 small {
+  font: 500 13px/1.2 var(--body);
+  text-transform: none;
+}
+.season-prizes ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.season-prizes li {
+  display: grid;
+  grid-template-columns: 38px 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  color: var(--muted);
+}
+.season-prizes li b {
+  font: 600 16px/1.1 var(--head);
+}
+.season-prizes .need {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  font: 600 16px/1 var(--head);
+}
+.season-prizes .need .ico {
+  font-size: 13px;
+}
+.season-prizes .got {
+  color: var(--text);
+}
+.season-prizes .got .need {
+  color: var(--good);
+}
+.season-prizes .got .need .ico {
+  font-size: 18px;
+}
+.season-prizes .next {
+  color: var(--text);
+}
+.season-prizes .next .need {
+  color: var(--season);
+}
+.look-pic {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 34px;
+  border-radius: 5px;
+}
+.look-pic svg {
+  height: 34px;
+  width: 34px;
+}
+.look-pic.coin {
+  color: var(--gold);
+  font-size: 22px;
+}
+.reward-pic.look {
+  display: grid;
+  place-items: center;
+}
+.reward-pic.look .look-pic {
+  width: 180px;
+  height: 108px;
+}
+.reward-pic.look .look-pic svg {
+  width: 108px;
+  height: 108px;
+}
+.pics .to-win {
+  position: relative;
+}
+.pics .to-win > canvas,
+.pics .to-win > svg:first-child {
+  opacity: 0.35;
+}
+.pics .to-win small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.pics .to-win .ico {
+  font-size: 12px;
+}
+.pics.stickers .to-win > .ico {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  color: #fff;
 }
 
 .cups {

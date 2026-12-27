@@ -110,9 +110,16 @@ export const STICKERS = {
   hazard: { name: 'Warning', art: [['p', 'M50 6C54 6 56 8 58 12L94 80C98 88 94 92 88 92L12 92C6 92 2 88 6 80L42 12C44 8 46 6 50 6Z', Y], '-', ['p', 'M50 18L86 84L14 84Z', 'none', K, 5], ['p', 'M46 38L54 38L52 64L48 64Z', K], ['c', 50, 73, 4.5, K]] },
   controller: { name: 'Checker badge', art: [['p', 'M50 4L92 16C92 56 78 82 50 96C22 82 8 56 8 16Z', 'A'], '-', ['p', 'M50 4L50 50L10 50C8 38 8 28 8 16ZM50 50L90 50C84 74 70 88 50 96Z', 'S']] },
   peace: { name: 'Peace', art: [['c', 50, 50, 45, 'A'], '-', ['c', 50, 50, 34, W], ['p', 'M50 14L50 86M50 50L24 76M50 50L76 76', 'none', 'A', 9]] },
+  // Won in seasonal events (data/seasons.js).
+  lantern: { name: 'Jack-o’-lantern', season: true, art: [['p', 'M50 22C62 12 96 20 94 56C92 84 72 94 50 94C28 94 8 84 6 56C4 20 38 12 50 22Z', O], ['p', 'M46 24C44 14 48 8 58 4L64 10C56 14 54 18 55 24Z', '#4f7a2a'], '-', ['p', 'M50 24C40 40 40 78 50 93M28 22C16 40 16 72 30 90M72 22C84 40 84 72 70 90', 'none', '#d9620f', 3.5], ['p', 'M22 52L42 50L34 36ZM78 52L58 50L66 36ZM45 62L55 62L50 53Z', '#fff0a8'], ['p', 'M18 64L30 68L36 64L42 71L50 66L58 71L64 64L70 68L82 64C78 80 66 86 50 86C34 86 22 80 18 64Z', '#fff0a8']] },
+  cauldron: { name: 'Cauldron', season: true, art: [['e', 50, 42, 42, 12, '#4b5570'], ['p', 'M12 42C8 74 24 90 50 90C76 90 92 74 88 42Z', '#4b5570'], ['c', 34, 24, 9, '#8dff5a'], ['c', 58, 16, 12, '#8dff5a'], ['c', 76, 28, 7, '#8dff5a'], ['r', 24, 84, 9, 12, '#4b5570'], ['r', 67, 84, 9, 12, '#4b5570'], '-', ['e', 50, 42, 34, 8, '#8dff5a'], ['p', 'M24 44C26 60 34 58 34 46ZM58 46C58 66 70 66 72 44Z', '#8dff5a'], ['c', 31, 21, 3, W], ['c', 54, 12, 4, W], ['p', 'M20 58C22 70 28 78 36 82', 'none', '#8c98b8', 4]] },
+  snowman: { name: 'Snowman', season: true, art: [['c', 50, 70, 26, '#ffffff'], ['c', 50, 38, 19, '#ffffff'], ['r', 30, 18, 40, 6, K, 2], ['r', 37, 2, 26, 18, K, 2], '-', ['r', 37, 13, 26, 5, R], ['c', 43, 35, 3, K], ['c', 57, 35, 3, K], ['p', 'M49 40L70 44L49 46Z', O], ['p', 'M32 50C42 56 58 56 68 50L69 57C58 63 42 63 31 57Z', R], ['p', 'M58 57L68 56L70 74L61 75Z', R], ['c', 47, 70, 3, K], ['c', 47, 82, 3, K], ['p', 'M26 64L6 50M12 54L8 62M74 64L94 50M88 54L92 62', 'none', '#7a4a28', 4]] },
+  gingerbread: { name: 'Gingerbread', season: true, art: [['c', 50, 24, 19, '#b8713a'], ['p', 'M38 38L62 38L90 44C98 46 98 60 90 60L66 58L74 86C76 96 60 98 57 90L50 74L43 90C40 98 24 96 26 86L34 58L10 60C2 60 2 46 10 44Z', '#b8713a'], '-', ['c', 43, 21, 3, K], ['c', 57, 21, 3, K], ['p', 'M41 29C45 35 55 35 59 29', 'none', W, 3.5], ['c', 50, 46, 3.5, R], ['c', 50, 58, 3.5, G], ['p', 'M12 48L16 56M84 56L88 48M28 84L38 88M62 88L72 84', 'none', W, 3.5], ['p', 'M42 10C46 6 54 6 58 10', 'none', W, 3]] },
 };
 
-export const STICKER_IDS = Object.keys(STICKERS);
+/** The ones everybody has. */
+export const STICKER_IDS = Object.keys(STICKERS).filter((k) => !STICKERS[k].season);
+export const SEASON_STICKERS = Object.keys(STICKERS).filter((k) => STICKERS[k].season);
 
 /** Resolve the car-coloured fills. */
 const tone = (c, look) => (c === 'A' ? look.accent : c === 'S' ? look.stripe : c);

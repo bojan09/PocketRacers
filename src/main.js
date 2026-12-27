@@ -49,6 +49,7 @@ import { LogPanel } from './ui/logPanel.js';
 import { BackupPanel, RestoreScreen } from './ui/backupPanel.js';
 import { restoreBackup } from './core/backup.js';
 import { LessonCard, FirstCarScreen } from './ui/firstDrive.js';
+import { SEASON_BY_ID, SEASON_MAX, dressTrack, seasonAt, seasonEvents, seasonStars } from './data/seasons.js';
 import { kitSlots } from './data/looks.js';
 import { Player } from './core/player.js';
 import { hydrateIcons } from './ui/icons.js';
@@ -113,7 +114,7 @@ const campaign = new Campaign({ career, records, player, progress, daily, achiev
 // The last few built maps are kept, so switching back is instant.
 const builtTracks = new Map();
 /** Versions of a map, by the part of its key after '#'. */
-const VARIANTS = { stunt: stuntVariant, lesson: lessonVariant };
+const VARIANTS = { stunt: stuntVariant, lesson: lessonVariant, halloween: (def) => dressTrack(def, 'halloween'), winter: (def) => dressTrack(def, 'winter') };
 function getTrack(key) {
   const [id, variant] = key.split('#');
   const T = builtTracks.get(key) || buildTrack3D(variant ? VARIANTS[variant](TRACK_BY_ID[id]) : TRACK_BY_ID[id]);
@@ -429,7 +430,7 @@ function leaveToOrigin() {
   leaveRun();
   saveAll();
   if (to === 'worlds') go('worlds', e?.world || (e ? CLASSIC : undefined));
-  else if (to === 'today') go('today', e?.cup ? 'cups' : 'daily');
+  else if (to === 'today') go('today', e?.cup ? 'cups' : e?.season ? 'season' : 'daily');
   else if (to === 'grownup') openSettings();
   else go(to);
   showRewards();
@@ -512,7 +513,8 @@ async function startEvent(e) {
     clearScreens();
     mode = 'loading';
     blackbox.start({ where: e.track, mode: e.mode, car: car.id, q: graphicsNow() });
-    await loadTrack(e.mode === 'stunt' && TRACK_BY_ID[e.track].world ? `${e.track}#stunt` : e.track, { title: e.name, tip: MODES[e.mode].rule });
+    const variant = e.variant || (e.mode === 'stunt' && TRACK_BY_ID[e.track].world ? 'stunt' : '');
+    await loadTrack(variant ? `${e.track}#${variant}` : e.track, { title: e.name, tip: MODES[e.mode].rule, ...(e.season && { kicker: SEASON_BY_ID[e.variant].name }) });
     await tilt;
     const v = vehicleFor(e, garage);
     useVehicle(v.id, false);
@@ -539,7 +541,7 @@ async function startEvent(e) {
     hud.setRace(race);
     achievements.visitMap(e.track);
     await checkSpeed(e.track);
-    audio.scene('race', TRACK_BY_ID[e.track]);
+    audio.scene('race', TRACK_BY_ID[e.track], e.season ? SEASON_BY_ID[e.variant].music : null);
     showDriving();
     if (bonus) hud.toast(`${BONUS_EVENTS[bonus].name}: ${BONUS_EVENTS[bonus].text}`, 3000);
     else if (v.loaner) hud.toast(`Loaned to you: ${car.name}`, 2400);
@@ -633,7 +635,11 @@ function showResults() {
   // What the Next button leads to.
   next = null;
   if (s.cup) next = s.cup.last ? null : { label: `Round ${s.cup.round + 2}`, event: cupEvent(s.cup.cup, s.cup.round + 1) };
-  else if (!e.quick && !e.day) {
+  else if (e.season) {
+    const on = seasonAt(daily.now());
+    const up = on?.key === e.season && seasonEvents(on).find((x) => x.slug !== e.slug && !player.season[`${on.key}:${x.slug}`]);
+    if (up) next = { label: 'Next', event: up };
+  } else if (!e.quick && !e.day) {
     const up = (e.world && campaign.nextInWorld(e.world, e)) || nextEvent();
     if (up !== e) next = { label: 'Next', event: up };
   }
@@ -870,7 +876,9 @@ const titleScreen = {
     $('btn-grownup').classList.toggle('due', backupPanel.due(player.level));
     if (daily.roll(player.level)) daily.save();
     const e = nextEvent();
+    const on = seasonAt(daily.now());
     updateHome({
+      season: on && { ...on.season, have: seasonStars(player.season, on.key), max: SEASON_MAX },
       profile: profiles.current,
       player,
       progress,
@@ -1064,6 +1072,7 @@ const opener = (fn, lock = false) => () => {
 // Play goes straight into the next race: no list to read.
 on('btn-races', opener(() => (profiles.list.length ? startEvent(nextEvent()) : startLesson()), true));
 on('btn-lesson', opener(startLesson, true));
+on('btn-season', opener(() => go('today', 'season')));
 on('btn-skip-lesson', opener(() => go('profiles', 'new')));
 on('btn-have-backup', opener(() => go('restore', 'title')));
 on('btn-worlds', opener(() => go('worlds'), true));
@@ -1336,7 +1345,7 @@ if (params.has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
 window.__pocketRacers = {
-  blackbox, startLesson, backupPanel, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
+  blackbox, startLesson, backupPanel, showResults, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
   get minimap() { return openHud.minimap; },
   get free() { return free; },
   get worldMode() { return worldMode; },

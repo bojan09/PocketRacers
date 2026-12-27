@@ -253,6 +253,7 @@ uniform float uShadowSoft;
 uniform float uWater;
 uniform float uTime;
 uniform float uWet;
+uniform float uFrost; // snow on whatever faces up
 uniform vec4 uGrid; // glowing ground grid: colour, cell size (0 = off)
 varying vec3 vNormal;
 varying vec4 vColor;
@@ -368,6 +369,7 @@ void main() {
   }
 #endif
   base *= detail;
+  base = mix(base, vec3(0.9, 0.94, 1.0), uFrost * smoothstep(0.25, 0.65, n.y));
 #endif
 #ifdef CAR
   amb *= 1.3; // bounce light off the road keeps car sides from going flat
@@ -537,6 +539,20 @@ void main() {
         float band = exp(-pow(dot(d, normalize(vec3(0.6, 0.5, 0.45))) * 4.5, 2.0));
         col += vec3(0.28, 0.27, 0.36) * band * (0.35 + 0.65 * noise(d.xy * 7.0 + d.z * 5.0)) * 0.6 * uStars;
       }
+    } else if (uMode > 5.5) {
+      // An enormous moon behind thin cloud, hung lower than the light it gives.
+      vec3 e = normalize(uSunDir * vec3(1.0, 0.6, 1.0));
+      vec3 ex = normalize(cross(vec3(0.0, 1.0, 0.0), e));
+      vec2 q = vec2(dot(d, ex), dot(d, cross(e, ex))) / 0.17;
+      float rr = dot(q, q);
+      float front = step(0.0, dot(d, e));
+      vec2 t = vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6); // turned, so no grid shows
+      float n = noise(q * 1.7 + 4.0) * 0.5 + noise(t * 2.9 + 1.5) * 0.35 + noise(q.yx * 5.3) * 0.15;
+      vec3 disc = vec3(1.0, 0.78, 0.46) * (0.66 + 0.42 * smoothstep(0.32, 0.62, n)) * (1.0 - 0.3 * rr);
+      col = mix(col, disc, smoothstep(1.0, 0.96, rr) * front);
+      col += vec3(0.95, 0.42, 0.2) * 0.42 * exp(-max(sqrt(rr) - 1.0, 0.0) * 2.6) * step(1.0, rr) * front;
+      float haze = noise(vec2(d.x * 3.0 + uTime * 0.012, h * 16.0));
+      col = mix(col, uSkyHorizon * 0.7, smoothstep(0.5, 0.85, haze) * smoothstep(0.5, 0.06, h) * 0.7);
     } else {
       // Smoke: dark banks, lit from below.
       vec2 p = d.xz / (h + 0.18);

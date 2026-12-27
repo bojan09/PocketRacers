@@ -104,6 +104,21 @@ export const SONGS = {
     arp: { wave: 'sawtooth', pats: ['0.7.4.7.9.7.4.7.'] },
     pad: { wave: 'sawtooth' },
   },
+  haunt: {
+    bpm: 122, root: 40, scale: 'harmonic', chords: [0, 0, 5, 4], echo: 0.4, tone: 2400, swing: 0.08,
+    drums: { kick: 'x..o..x.x..o....', snare: '....x.......x.oo', hat: '..x...x...x...x.', perc: 'o.....o..o......' },
+    bass: { wave: 'triangle', pats: ['0--.0.6.7--.4.2.', '0--.0.6.4--.2.6.'] },
+    lead: { wave: 'whistle', pats: ['7---8-7-6---7---', '4-------....4.6.', '9---8-7-6---4---', '................'] },
+    arp: { wave: 'pluck', pats: ['0.4.7.4.0.4.8.4.', '0.4.7.4.6.4.2.4.'] },
+    pad: { wave: 'sawtooth' },
+  },
+  sleigh: {
+    bpm: 136, root: 43, scale: 'major', chords: [0, 3, 4, 0], echo: 0.3, tone: 3800, swing: 0.1,
+    drums: { kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.o.x.o.x.o.x.oo', perc: '..o...o...o...o.' },
+    bass: { wave: 'triangle', pats: ['0...4...0...4...', '0...4...2...1...'] },
+    lead: { wave: 'bell', pats: ['4.4.4---7.9.7---', '9.7.4.2.4-------', '7.7.7---9.b.9---', '................'] },
+    arp: { wave: 'pluck', pats: ['0.2.4.2.0.2.4.2.', '..4...7...4...2.'] },
+  },
   space: {
     bpm: 108, root: 41, scale: 'lydian', chords: [0, 4, 1, 5], echo: 0.5, tone: 2600,
     drums: { kick: 'x.......x..x....', snare: '........o.......', hat: '....o.......o.o.' },

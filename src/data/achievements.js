@@ -79,6 +79,7 @@ export const ACHIEVEMENTS = [
   { id: 'level-40', icon: 'user', name: 'Legend', desc: 'Reach level 40', stat: 'level', goal: 40, reward: 20000 },
   { id: 'daily-1', icon: 'calendar', name: 'Good Habit', desc: 'Finish a daily challenge', stat: 'dailies', goal: 1, reward: 300 },
   { id: 'daily-7', icon: 'calendar', name: 'Every Day', desc: 'Finish a daily challenge 7 days in a row', stat: 'dayStreak', goal: 7, reward: 5000 },
+  { id: 'season', icon: 'gift', name: 'In Season', desc: 'Win 9 stars in one seasonal event', stat: 'seasonStars', goal: 9, reward: 3000 },
   { id: 'explorer', icon: 'globe', name: 'Explorer', desc: 'Drive on every classic map', stat: 'maps', goal: TRACKS.length, reward: 1000 },
   { id: 'cars-5', icon: 'car', name: 'Collector', desc: 'Own 5 vehicles', stat: 'owned', goal: 5, reward: 750 },
   { id: 'cars-15', icon: 'garage', name: 'Big Garage', desc: 'Own 15 vehicles', stat: 'owned', goal: 15, reward: 3000 },

@@ -2,7 +2,7 @@
 // vehicles one at a time.
 
 import { icon, el } from './icons.js';
-import { $, carName, carPic, credits, MEDALS, setArt, stars } from './parts.js';
+import { $, carName, carPic, credits, lookName, lookPic, MEDALS, setArt, stars } from './parts.js';
 import { formatTime } from './hud.js';
 import { MODES } from '../data/modes.js';
 import { TRACK_BY_ID } from '../data/tracks/index.js';
@@ -160,6 +160,12 @@ export class RewardScreen {
       list.replaceChildren(
         ...[worlds.length && `Level ${item.level} reached`, `${credits(item.credits)} credits`, ...layouts.map((t) => `New layout: ${t.name} (${WORLD_BY_ID[t.world].name})`)].filter(Boolean).map((t) => el('li', { text: t })),
       );
+    } else if (item.kind === 'look') {
+      $('reward-kicker').textContent = item.from;
+      $('reward-title').textContent = lookName(item.key, item.id);
+      pic.className = 'reward-pic look';
+      pic.replaceChildren(lookPic(item.key, item.id));
+      list.replaceChildren(el('li', { text: 'Yours for good, on every vehicle' }), el('li', { text: 'Find it in the garage under Pattern' }));
     } else {
       const v = VEHICLE_BY_ID[item.id];
       $('reward-kicker').textContent = 'Vehicle won';

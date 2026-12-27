@@ -14,7 +14,10 @@ export const PROP_KINDS = {
   'moon-base': ['cheese', 'crate', 'drum', 'ball'],
 };
 
+/** The built-in props a track uses; a seasonal dress brings its own. */
+export const propKindsOf = (def) => def.propKinds || PROP_KINDS[def.id] || [];
+
 /** Half-size across the road (metres), for hits. */
-export const PROP_SIZE = { hay: 0.6, fence: 0.15, crate: 0.45, barrel: 0.35, drum: 0.35, mailbox: 0.2, gift: 0.4, bin: 0.35, ball: 0.45, cone: 0.3, pumpkin: 0.4, donut: 0.45, cupcake: 0.35, egg: 0.35, bone: 0.5, cheese: 0.4 };
+export const PROP_SIZE = { hay: 0.6, fence: 0.15, crate: 0.45, barrel: 0.35, drum: 0.35, mailbox: 0.2, gift: 0.4, bin: 0.35, ball: 0.45, cone: 0.3, pumpkin: 0.4, lantern: 0.4, donut: 0.45, cupcake: 0.35, egg: 0.35, bone: 0.5, cheese: 0.4 };
 
 export const PROP_POINTS = 60;

@@ -6,6 +6,7 @@
 import { VEHICLES, VEHICLE_BY_ID, RARITIES, RARITY_COLOURS, UPGRADES, UPGRADE_MAX, upgradeCost, resolveLook, vehicleStats } from '../data/vehicles.js';
 import { FAMILIES, FAMILY_ORDER, familyInfo } from '../data/vehicleFamilies.js';
 import { FLEET_CLASS_ORDER } from '../data/fleet.js';
+import { SEASON_BY_ID, SEASON_LOOKS, wonLooks } from '../data/seasons.js';
 import { KIT, LOOK_GROUPS, LOOK_KEYS, STICKER_SPOTS, TINTS, kitPart, kitSlots, randomLook, stickerSpots } from '../data/looks.js';
 import { stickerSvg, STICKERS } from '../data/stickers.js';
 import { paintPatternSwatch } from '../render3d/wrap.js';
@@ -397,7 +398,7 @@ export class GarageScreen {
   /** Random everything, or just the keys of one tab. */
   randomise(group = null) {
     const v = this.vehicle;
-    const look = randomLook(v);
+    const look = randomLook(v, Math.random, { won: wonLooks(this.player.season) });
     this.remember();
     if (group) this.garage.setLook(v.id, Object.fromEntries(LOOK_GROUPS[group].filter((k) => k in look).map((k) => [k, look[k]])));
     else {
@@ -530,6 +531,12 @@ export class GarageScreen {
     );
   }
 
+  /** The season that wins a look this player doesn't have yet, or null. */
+  toWin(kind, id) {
+    const key = `${kind}:${id}`;
+    return SEASON_LOOKS[key] && !wonLooks(this.player.season).has(key) ? SEASON_BY_ID[SEASON_LOOKS[key]].name : null;
+  }
+
   patterns(now, look) {
     const def = LOOK_KEYS.livery;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -539,6 +546,8 @@ export class GarageScreen {
       def.list().map((p) => {
         const c = el('canvas', { width: 84 * dpr, height: 50 * dpr });
         paintPatternSwatch(c.getContext('2d'), c.width, c.height, p, look);
+        const from = now.livery !== p && this.toWin('livery', p);
+        if (from) return el('button', { class: 'to-win', 'data-value': p, 'aria-label': `${def.names[p]}: win it in ${from}`, onclick: (e) => this.nope(e.currentTarget) }, c, el('small', { html: `${icon('lock')}${from}` }));
         return el('button', { 'data-value': p, 'aria-pressed': String(now.livery === p), 'aria-label': def.names[p], onclick: () => this.customise('livery', p) }, c, el('small', { text: def.names[p] }));
       }),
     );
@@ -549,15 +558,17 @@ export class GarageScreen {
     return el(
       'div',
       { class: 'pics stickers', 'data-key': key },
-      LOOK_KEYS[key].list(this.vehicle).map((id) =>
-        el('button', {
+      LOOK_KEYS[key].list(this.vehicle).map((id) => {
+        const from = now[key] !== id && this.toWin('sticker', id);
+        if (from) return el('button', { class: 'to-win', 'data-value': id, 'aria-label': `${STICKERS[id].name}: win it in ${from}`, title: from, html: `${stickerSvg(id, look)}${icon('lock')}`, onclick: (e) => this.nope(e.currentTarget) });
+        return el('button', {
           'data-value': id,
           'aria-label': id === 'none' ? 'No sticker' : id === 'number' ? 'Race number' : STICKERS[id].name,
           'aria-pressed': String((now[key] || 'none') === id),
           html: id === 'none' ? icon('close') : id === 'number' ? `<b class="num">${now.num}</b>` : stickerSvg(id, look),
           onclick: () => this.customise(key, id),
-        }),
-      ),
+        });
+      }),
     );
   }
 

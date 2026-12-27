@@ -1,11 +1,14 @@
-// Challenges: the daily and weekly goals, the event of the day, and the
-// championships.
+// Challenges: the daily and weekly goals, the event of the day, the
+// championships, and the season's events while one is on.
 
 import { icon, el } from './icons.js';
-import { $, bar, carName, carPic, credits, describe, MEDALS, seg, setArt } from './parts.js';
+import { $, bar, carName, carPic, credits, describe, eventRow, lookName, lookPic, MEDALS, seg, setArt } from './parts.js';
 import { CUPS, table } from '../data/championships.js';
 import { dayKey, eventOfTheDay, GOAL_BY_STAT, goalPay, goalText, untilTomorrow } from '../data/challenges.js';
+import { SEASON_MAX, seasonAt, seasonEvents, seasonStars } from '../data/seasons.js';
 import { TRACK_BY_ID } from '../data/tracks/index.js';
+
+const endsIn = (ms) => (ms > 8.64e7 ? `${Math.ceil(ms / 8.64e7)} days left` : 'Last day');
 
 export class TodayScreen {
   /** @param o {daily, player, garage, onEvent, onCup, onBack, sound} */
@@ -35,10 +38,12 @@ export class TodayScreen {
       this.tab = v;
       this.render();
     };
-    $('today-tabs').replaceWith(el('div', { id: 'today-tabs', class: 'seg-slot' }, seg([['daily', 'Today'], ['cups', 'Championships']], this.tab, pick)));
-    const h = untilTomorrow() / 3.6e6;
-    $('today-hint').textContent = this.tab === 'daily' ? `New goals in ${h >= 1 ? `${Math.floor(h)} h` : `${Math.ceil(h * 60)} min`}` : '';
-    $('today-body').replaceChildren(this.tab === 'daily' ? this.today() : this.cups());
+    const on = seasonAt(this.daily.now());
+    if (this.tab === 'season' && !on) this.tab = 'daily';
+    $('today-tabs').replaceWith(el('div', { id: 'today-tabs', class: 'seg-slot' }, seg([...(on ? [['season', on.season.name]] : []), ['daily', 'Today'], ['cups', 'Championships']], this.tab, pick)));
+    const h = untilTomorrow(this.daily.now()) / 3.6e6;
+    $('today-hint').textContent = this.tab === 'daily' ? `New goals in ${h >= 1 ? `${Math.floor(h)} h` : `${Math.ceil(h * 60)} min`}` : this.tab === 'season' ? endsIn(on.ends - this.daily.now()) : '';
+    $('today-body').replaceChildren(this.tab === 'daily' ? this.today() : this.tab === 'season' ? this.season(on) : this.cups());
   }
 
   goals(list, weekly) {
@@ -81,6 +86,44 @@ export class TodayScreen {
       ),
     );
     return el('div', { class: 'today' }, el('div', { class: 'task-cols' }, this.goals(daily.daily, false), this.goals(daily.weekly, true)), card);
+  }
+
+  season(on) {
+    const { season, key } = on;
+    const { player } = this;
+    const have = seasonStars(player.season, key);
+    const next = season.rewards.find((r) => r.stars > have);
+    return el(
+      'div',
+      { class: 'today season', style: { '--season': season.colour } },
+      el(
+        'div',
+        { class: 'season-runs' },
+        seasonEvents(on).map((e) =>
+          eventRow(e, { open: true, stars: player.season[`${key}:${e.slug}`] || 0, where: TRACK_BY_ID[e.track].name, onclick: () => { this.sound('open'); this.onEvent(e); } }),
+        ),
+      ),
+      el(
+        'section',
+        { class: 'season-prizes' },
+        el('small', { class: 'kicker', html: `${icon(season.icon)}<span>${season.blurb}</span>` }),
+        el('h3', {}, `${have} of ${SEASON_MAX} stars`, el('small', { text: next ? `${next.stars - have} more for the next prize` : 'Everything won' })),
+        el(
+          'ol',
+          {},
+          season.rewards.map((r) =>
+            el(
+              'li',
+              { class: r.stars <= have ? 'got' : r === next ? 'next' : '' },
+              el('span', { class: 'need', html: r.stars <= have ? icon('check') : `${r.stars}${icon('star')}` }),
+              r.credits ? el('span', { class: 'look-pic coin', html: icon('coin') }) : lookPic(r.livery ? 'livery' : 'sticker', r.livery || r.sticker),
+              el('b', { text: r.credits ? `${credits(r.credits)} credits` : lookName(r.livery ? 'livery' : 'sticker', r.livery || r.sticker) }),
+            ),
+          ),
+        ),
+        el('small', { class: 'note', text: 'Stickers and patterns stay yours. They are won here and nowhere else.' }),
+      ),
+    );
   }
 
   cups() {
