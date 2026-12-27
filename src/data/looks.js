@@ -44,7 +44,10 @@ export const FINISHES = {
   chameleon: [1, 0.5, 1, 0],
   candy: [1, 0.72, 0.12, 0.08],
   glow: [0.6, 0.1, 0, 0.55],
+  gold: [1, 0.9, 0, 0.1], // earned per vehicle, see data/stamps.js
 };
+/** What gold paint puts over a vehicle's own colours. */
+export const GOLD_PAINT = { body: '#f5b301', accent: '#ffe9a3', stripe: '#a86a00', rim: '#ffd23f' };
 
 /** Tyres: [sidewall colour, tread colour]. */
 export const TYRES = {
@@ -148,7 +151,7 @@ export const LOOK_KEYS = {
   body: { hex: true, list: () => PAINT_SWATCHES },
   accent: { hex: true, list: () => PAINT_SWATCHES },
   stripe: { hex: true, list: () => PAINT_SWATCHES },
-  finish: { list: () => Object.keys(FINISHES), names: { gloss: 'Gloss', metallic: 'Metallic', matte: 'Matte', satin: 'Satin', chrome: 'Chrome', pearl: 'Pearl', chameleon: 'Chameleon', candy: 'Candy', glow: 'Glow' }, first: 'gloss' },
+  finish: { list: () => Object.keys(FINISHES), names: { gloss: 'Gloss', metallic: 'Metallic', matte: 'Matte', satin: 'Satin', chrome: 'Chrome', pearl: 'Pearl', chameleon: 'Chameleon', candy: 'Candy', glow: 'Glow', gold: 'Gold' }, first: 'gloss' },
   livery: { list: () => Object.keys(PATTERNS), names: PATTERNS },
   ...Object.fromEntries(Object.entries(STICKER_SPOTS).map(([k, label]) => [k, { label, list: (v) => (spotMount(v, k) ? STICKER_CHOICES : []), first: 'none' }])),
   stSize: { list: () => Object.keys(STICKER_SIZES), names: { small: 'Small', medium: 'Medium', large: 'Large' }, first: 'medium' },
@@ -272,7 +275,7 @@ export function randomLook(v, rng = Math.random, { calm = false, won = new Set()
     body,
     accent,
     stripe,
-    finish: rng() < 0.45 ? 'gloss' : pick(Object.keys(FINISHES)),
+    finish: rng() < 0.45 ? 'gloss' : pick(Object.keys(FINISHES).filter((f) => f !== 'gold')),
     livery: pick(patterns),
     stSize: pick(['medium', 'medium', 'large', 'small']),
     num: Math.floor(rng() * 100),

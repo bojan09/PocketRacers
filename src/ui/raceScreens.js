@@ -2,6 +2,7 @@
 // vehicles one at a time.
 
 import { icon, el } from './icons.js';
+import { carStamps } from './carStamps.js';
 import { $, carName, carPic, credits, lookName, lookPic, MEDALS, setArt, stars } from './parts.js';
 import { formatTime } from './hud.js';
 import { MODES } from '../data/modes.js';
@@ -25,9 +26,9 @@ export class ResultsScreen {
 
   /**
    * @param s  what Campaign.finish returned
-   * @param o  {avatar, medals: gold/silver/bronze times or scores, next: label or null}
+   * @param o  {avatar, medals: gold/silver/bronze times or scores, next: label or null, car: {id, stamps, gold} or null}
    */
-  show(s, { avatar, medals, next }) {
+  show(s, { avatar, medals, next, car = null }) {
     const { event: e, results: r } = s;
     const byMedal = r.challenge || e.mode === 'timetrial';
     $('results-event').textContent = [e.name, e.name === TRACK_BY_ID[e.track].name ? '' : TRACK_BY_ID[e.track].name, MODES[e.mode].name].filter(Boolean).join(' · ');
@@ -62,6 +63,9 @@ export class ResultsScreen {
       el('li', { class: 'total' }, el('span', { text: 'Total' }), el('b', { text: `+${credits(s.credits)}` }), el('small', { text: `${s.xp} XP` })),
     );
     this.xp(s);
+    $('results-car').hidden = !car;
+    $('results-car').classList.toggle('gold', !!car?.gold);
+    if (car) $('results-car').replaceChildren(carPic(car.id), el('div', { class: 'car-stamps' }, carStamps(car.stamps)));
     $('results-next').hidden = !next;
     if (next) $('results-next').firstElementChild.textContent = next;
     $('results-retry').className = next ? 'btn-line' : 'btn-main';
@@ -116,8 +120,9 @@ export class ResultsScreen {
 
 /** Level-ups and vehicles won, shown one after another. */
 export class RewardScreen {
-  constructor({ sound }) {
-    this.sound = sound;
+  /** @param o.onGold  (id) => paint this vehicle gold */
+  constructor({ sound, onGold }) {
+    Object.assign(this, { sound, onGold });
     this.root = $('screen-reward');
     this.queue = [];
     $('reward-ok').addEventListener('click', () => {
@@ -149,6 +154,7 @@ export class RewardScreen {
     const pic = $('reward-pic');
     const list = $('reward-list');
     pic.removeAttribute('style');
+    $('reward-ok').hidden = item.kind === 'gold';
     if (item.kind === 'level') {
       const worlds = [...new Set(item.tracks.filter((t) => t.layout === 0).map((t) => t.world))].map((w) => WORLD_BY_ID[w]);
       const layouts = item.tracks.filter((t) => t.layout > 0);
@@ -166,6 +172,15 @@ export class RewardScreen {
       pic.className = 'reward-pic look';
       pic.replaceChildren(lookPic(item.key, item.id));
       list.replaceChildren(el('li', { text: 'Yours for good, on every vehicle' }), el('li', { text: 'Find it in the garage under Pattern' }));
+    } else if (item.kind === 'gold') {
+      // Two pictures to choose from: gold, or the colours it has.
+      $('reward-kicker').textContent = 'All three stamps';
+      $('reward-title').textContent = carName(item.id);
+      pic.className = 'reward-pic gold-pick';
+      const pick = (gold) =>
+        el('button', { class: gold ? 'gold' : '', 'data-gold': String(gold), 'aria-label': gold ? 'Paint it gold' : 'Keep my colours', onclick: () => { this.sound(gold ? 'buy' : 'tap'); if (gold) this.onGold(item.id); this.next(); } }, gold && el('i', { html: icon('crown') }), carPic(item.id));
+      pic.replaceChildren(pick(true), pick(false));
+      list.replaceChildren(el('li', { text: 'Tap gold to paint it. You can change it in the garage at any time.' }));
     } else {
       const v = VEHICLE_BY_ID[item.id];
       $('reward-kicker').textContent = 'Vehicle won';

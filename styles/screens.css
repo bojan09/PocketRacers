@@ -1682,6 +1682,18 @@
 .xp-row b {
   font: 600 16px/1 var(--head);
 }
+.results-car {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.results-car[hidden] {
+  display: none;
+}
+.results-car .car-pic {
+  width: 74px;
+  flex: none;
+}
 .result-badges {
   display: flex;
   flex-wrap: wrap;
@@ -1772,6 +1784,33 @@
 }
 .reward-pic.vehicle .car-pic {
   width: 250px;
+}
+.gold-pick {
+  display: flex;
+  gap: 16px;
+}
+.screen .gold-pick button {
+  position: relative;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-3);
+  border: 3px solid var(--line-2);
+}
+.screen .gold-pick button.gold {
+  background: #4a3500;
+  border-color: var(--gold);
+}
+.gold-pick .car-pic {
+  width: min(210px, 30vw);
+}
+.gold-pick i {
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 34px;
+  line-height: 0;
+  color: var(--gold);
 }
 .reward ul {
   display: grid;

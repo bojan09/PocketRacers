@@ -40,6 +40,7 @@
             <div><dt>Best</dt><dd id="hud-best">--:--.--</dd></div>
             <div class="hud-score"><dt>Score</dt><dd><span id="hud-score">0</span> <em id="hud-combo" hidden>×2</em></dd></div>
           </dl>
+          <div class="car-stamps" id="hud-car" hidden></div>
           <div class="hud-chip" id="hud-flag" hidden><i data-icon="flag"></i><b id="hud-flag-gates">0/0</b><b id="hud-flag-time">0:00.0</b></div>
           <div class="hud-chip" id="hud-far" hidden><i data-icon="home"></i><b>0.0 km</b></div>
           <canvas id="minimap" class="minimap" aria-label="Island map" hidden></canvas>
@@ -236,6 +237,7 @@
             <b id="garage-name"></b>
             <small id="garage-family"></small>
             <p id="garage-blurb"></p>
+            <div class="car-stamps" id="garage-stamps"></div>
           </div>
           <button id="garage-fav" class="g-btn" aria-label="Favourite" aria-pressed="false"><i data-icon="heart"></i></button>
         </header>
@@ -319,6 +321,7 @@
           <div class="results-side">
             <ul class="pay" id="results-points"></ul>
             <div class="xp-row"><b id="results-level"></b><i class="bar"><i id="results-xp"></i></i><small id="results-xp-text"></small></div>
+            <div class="results-car" id="results-car"></div>
             <div class="result-badges" id="results-badges"></div>
             <div class="results-buttons">
               <button id="results-events" class="g-btn" aria-label="Home"><i data-icon="home"></i></button>

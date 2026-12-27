@@ -13,6 +13,7 @@ import { TRACK_BY_ID } from '../data/tracks/index.js';
 import { TOKENS_PER_TRACK } from '../world/layoutFeatures.js';
 import { SEASON_BY_ID, SEASON_MAX, rewardsBetween, seasonStars } from '../data/seasons.js';
 import { newPrizes } from '../data/unlocks.js';
+import { addTo, goldCount } from '../data/stamps.js';
 import { settle, scoreCredits, levelUpCredits } from './rewards.js';
 
 const CUP_SHARE = [0, 0.35, 0.6, 1]; // of the trophy money, by medal
@@ -20,6 +21,8 @@ const DAY_PRIZE = { credits: 2000, xp: 150 };
 const TOKEN_PRIZE = { credits: 500, xp: 50 };
 const ROUTE_PRIZE = { credits: 150, xp: 25 };
 const ANIMAL_PRIZE = { credits: 500, xp: 40 };
+const STAMP_PRIZE = { credits: 300, xp: 30 };
+const GOLD_PRIZE = { credits: 1500, xp: 100 };
 export const RIVAL_MODES = ['race', 'elimination', 'rival'];
 
 export class Campaign {
@@ -101,6 +104,26 @@ export class Campaign {
 
   animal() {
     this.grant(ANIMAL_PRIZE);
+  }
+
+  /**
+   * Something that counts toward the stamps of the vehicle being driven.
+   * @returns {{kind, have, need, done, gold}|null} null when nothing changed
+   */
+  drove(id, kind) {
+    const { player } = this;
+    const b = addTo(player.stamps, id, kind);
+    if (!b) return null;
+    player.dirty = true;
+    if (!b.done) return b;
+    this.grant(b.gold ? GOLD_PRIZE : STAMP_PRIZE);
+    if (b.gold) {
+      this.pending.push({ kind: 'gold', id });
+      this.achievements.max('golds', goldCount(player.stamps));
+    }
+    this.progress.save();
+    player.save();
+    return b;
   }
 
   /** A daily or weekly goal was met. */

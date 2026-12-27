@@ -19,11 +19,15 @@ services, no ads, no purchases.
   Stunt Challenge, and also seven championships and Free Roam.
 - **Progression**: driver levels open worlds, credits buy vehicles, and 20
   vehicles can only be won. Daily and weekly goals, an event of the day,
-  records, win streaks and 69 badges.
+  records, win streaks and 71 badges.
+- **Stamps**: every vehicle has three picture goals that fill up by just
+  driving it (stars, the finish, and one that suits it). With all three it may
+  be painted gold. Made for children who can't read yet; there is no way to
+  fail. Goals: `src/data/stamps.js`.
 - **Seasonal events**: Fright Nights (17 October to 2 November) and Winter
   Lights (12 December to 6 January). The device's calendar opens them, so they
   need no server. Rules and dates: `src/data/seasons.js`.
-- **Garage**: 41 rims, 16 tyres, 9 paint finishes, 45 patterns, 73 stickers
+- **Garage**: 41 rims, 16 tyres, 9 paint finishes (and gold), 45 patterns, 73 stickers
   (plus two patterns and four stickers won in seasonal events), bolt-on parts, a random-look button, favourites, filters and comparison.
 - **Little Driver**: driving help for small children, chosen per player.
 - **Backup**: every player's progress as a file or a code, restored on any

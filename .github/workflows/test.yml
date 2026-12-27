@@ -31,7 +31,7 @@ jobs:
           - { script: smoke, sections: 'players,assist,badges,offline' }
           - { script: smoke, sections: 'garage,races' }
           - { script: smoke, sections: 'maps,perf' }
-          - { script: smoke, sections: 'firstrun,backup,season' }
+          - { script: smoke, sections: 'firstrun,backup,season,stamps' }
           - { script: content, sections: 'worlds-a,modes-a' }
           - { script: content, sections: 'worlds-b,modes-b' }
           - { script: content, sections: 'modes-c,modes-d,saves' }

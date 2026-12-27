@@ -7,12 +7,14 @@ import { VEHICLES, VEHICLE_BY_ID, RARITIES, RARITY_COLOURS, UPGRADES, UPGRADE_MA
 import { FAMILIES, FAMILY_ORDER, familyInfo } from '../data/vehicleFamilies.js';
 import { FLEET_CLASS_ORDER } from '../data/fleet.js';
 import { SEASON_BY_ID, SEASON_LOOKS, wonLooks } from '../data/seasons.js';
+import { stampsOf, isGold } from '../data/stamps.js';
 import { KIT, LOOK_GROUPS, LOOK_KEYS, STICKER_SPOTS, TINTS, kitPart, kitSlots, randomLook, stickerSpots } from '../data/looks.js';
 import { stickerSvg, STICKERS } from '../data/stickers.js';
 import { paintPatternSwatch } from '../render3d/wrap.js';
 import { unlockState } from '../data/unlocks.js';
 import { VEHICLE_THUMBS, PART_THUMBS } from '../data/thumbs.js';
 import { el, icon } from './icons.js';
+import { carStamps } from './carStamps.js';
 
 const $ = (id) => document.getElementById(id);
 const TABS = [
@@ -308,6 +310,8 @@ export class GarageScreen {
     $('garage-family').innerHTML = '';
     $('garage-family').append(el('em', { text: v.rarity, style: { '--rarity': RARITY_COLOURS[v.rarity] } }), labelOf(v.family));
     $('garage-blurb').textContent = [v.blurb, v.best && `Best at: ${v.best.toLowerCase()}.`].filter(Boolean).join(' ');
+    $('garage-stamps').hidden = !garage.owns(v.id);
+    $('garage-stamps').replaceChildren(...carStamps(stampsOf(this.player.stamps, v.id), { counts: true }));
     $('garage-bank').innerHTML = `${icon('coin')}<b>${this.progress.points.toLocaleString('en')}</b>`;
     const fav = this.player.isFavourite(v.id);
     $('garage-fav').setAttribute('aria-pressed', String(fav));
@@ -360,7 +364,7 @@ export class GarageScreen {
         el(
           'button',
           {
-            class: owned ? 'car-card' : 'car-card locked',
+            class: `car-card${owned ? '' : ' locked'}${this.garage.custom(v.id).finish === 'gold' ? ' gold' : ''}`,
             'data-id': v.id,
             'aria-current': String(v.id === this.previewId),
             style: { '--rarity': RARITY_COLOURS[v.rarity] },
@@ -372,6 +376,7 @@ export class GarageScreen {
           thumb(VEHICLE_THUMBS, v.id, 'car-pic'),
           el('b', { text: v.name }),
           this.player.isFavourite(v.id) && el('i', { class: 'fav', html: icon('heart') }),
+          isGold(this.player.stamps, v.id) && el('i', { class: 'crown', html: icon('crown') }),
           note,
         ),
       );
@@ -417,6 +422,8 @@ export class GarageScreen {
     this.click();
     this.remember();
     this.garage.setCustom(this.previewId, key, value);
+    // Gold covers every colour, so choosing one takes the gold off.
+    if (['body', 'accent', 'stripe', 'rim'].includes(key) && this.garage.custom(this.previewId).finish === 'gold') this.garage.setCustom(this.previewId, 'finish', 'gloss');
     this.lookChanged();
   }
 
@@ -514,7 +521,11 @@ export class GarageScreen {
     return el(
       'div',
       { class: 'choices', 'data-key': key },
-      def.list(this.vehicle).map((o) => el('button', { 'data-value': o, 'aria-pressed': String(now[key] === o), text: def.names[o], onclick: () => this.customise(key, o) })),
+      def.list(this.vehicle).map((o) => {
+        const locked = key === 'finish' && o === 'gold' && !isGold(this.player.stamps, this.previewId);
+        if (locked) return el('button', { class: 'to-win', 'data-value': o, 'aria-label': 'Gold: earn all three stamps with this vehicle', html: `${icon('lock')}${def.names[o]}`, onclick: (e) => this.nope(e.currentTarget) });
+        return el('button', { 'data-value': o, 'aria-pressed': String(now[key] === o), text: def.names[o], onclick: () => this.customise(key, o) });
+      }),
     );
   }
 

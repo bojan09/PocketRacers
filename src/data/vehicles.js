@@ -9,7 +9,7 @@ import { FLEET, RARITIES, RARITY_COLOURS } from './fleet.js';
 import { wheelSize } from '../render3d/carModel.js';
 import { wrapSpec } from '../render3d/wrap.js';
 import { MOUNTS } from './mounts.js';
-import { FINISHES, KIT, LOOK_KEYS, PATTERNS, RIDE_HEIGHTS, TINTS, TYRES, kitSlots } from './looks.js';
+import { FINISHES, GOLD_PAINT, KIT, LOOK_KEYS, PATTERNS, RIDE_HEIGHTS, TINTS, TYRES, kitSlots } from './looks.js';
 
 const UNITS_PER_METRE = 240;
 
@@ -176,6 +176,7 @@ export function resolveLook(v, custom = {}) {
     numStyle: or('numStyle'),
   };
   for (const k of ['stDoor', 'stRear', 'stHood', 'stRoof']) look[k] = custom[k] || 'none';
+  if (look.finish === 'gold') Object.assign(look, GOLD_PAINT);
   return look;
 }
 

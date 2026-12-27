@@ -640,6 +640,108 @@ if (section('season')) {
   await context.close();
 }
 
+// ------------------------------------------------- stamps and gold paint
+if (section('stamps')) {
+  const { context, page, errors } = await open({ width: 844, height: 390 }, '', 'low', {
+    scale: 1,
+    seed: { player: { xp: 3000, stamps: { 'zippy:star': 29, 'zippy:flag': 1 } }, garage: { owned: ['zippy', 'chomper'], selected: 'zippy' } },
+  });
+  const race = async (mode = 'race') => {
+    await page.evaluate((mode) => {
+      const G = window.__pocketRacers;
+      G.startEvent(G.quickEvent({ track: 'sunny-valley', mode, laps: 1, difficulty: 'easy' }));
+    }, mode);
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+  };
+  /** Let these happen on the road, then draw a frame. */
+  const happen = (...events) =>
+    page.evaluate((events) => {
+      const G = window.__pocketRacers;
+      for (const e of events) G.session.emit({ points: 10, combo: 1, label: '', ...e });
+      G.loop.render(1, 1 / 60, 1 / 60);
+    }, events);
+  const filled = () => page.$$eval('#hud-car .car-stamp', (l) => l.map((n) => [n.dataset.goal, n.classList.contains('done')]));
+  await check('the drive shows three pictures that fill up', async () => {
+    await race();
+    assert.deepEqual(await filled(), [['star', false], ['jump', false], ['flag', false]]);
+    await happen({ type: 'score', kind: 'star' });
+    assert.deepEqual(await filled(), [['star', true], ['jump', false], ['flag', false]]);
+    assert.ok(await page.$('.popup.stamped'));
+    if (shots) await page.screenshot({ path: `${shots}/stamps-drive.png` });
+  });
+  await check('real driving fills them too', async () => {
+    const stars = await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      G.player.stamps['zippy:star'] = 0;
+      G.loop.stop();
+      for (let i = 0; i < 6000 && !G.race.results; i++) {
+        G.loop.update(1 / 120);
+        if (i % 600 === 0) G.loop.render(1, 1 / 60, 1 / 60);
+      }
+      G.loop.render(1, 1 / 60, 1 / 60);
+      const n = G.player.stamps['zippy:star'];
+      G.player.stamps['zippy:star'] = 30;
+      G.loop.start();
+      return n;
+    });
+    assert.ok(stars > 0, 'stars were picked up on the way');
+  });
+  await check('the third stamp turns the vehicle gold, chosen by picture', async () => {
+    await race();
+    const J = { type: 'score', kind: 'jump', airTime: 1 };
+    await happen(J, J, J, { type: 'finish', place: 6 });
+    await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      const names = ['A', 'B', 'C', 'D', 'E', 'You'];
+      G.race.results = { place: 6, total: 6, time: 90, bestLap: 44, standings: names.map((name, i) => ({ name, car: '', place: i + 1, time: 90 + i, player: name === 'You', eliminated: false })) };
+      G.race.phase = 'finished';
+      G.showResults();
+    });
+    assert.equal(await page.$$eval('#results-car .car-stamp.done', (l) => l.length), 3);
+    await page.click('#results-events');
+    for (let i = 0; i < 8 && !(await page.isVisible('.gold-pick')); i++) await page.click('#reward-ok');
+    assert.ok(await page.isHidden('#reward-ok'), 'the two pictures are the buttons');
+    if (shots) await page.screenshot({ path: `${shots}/stamps-gold.png` });
+    await page.click('[data-gold=true]');
+    while (await page.isVisible('#screen-reward')) await page.click('#reward-ok');
+    assert.equal(await page.evaluate(() => window.__pocketRacers.car.finish ?? window.__pocketRacers.garage.custom('zippy').finish), 'gold');
+  });
+  await check('a gold vehicle has nothing left to fill; a borrowed one never does', async () => {
+    await race();
+    assert.ok(await page.isHidden('#hud-car'));
+    await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      G.startEvent({ ...G.quickEvent({ track: 'sunny-valley', mode: 'race', laps: 1, difficulty: 'easy' }), loaner: 'ghost-kei', forceLoaner: true });
+    });
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving' && window.__pocketRacers.car.id === 'ghost-kei');
+    assert.ok(await page.isHidden('#hud-car'));
+    await happen({ type: 'boost' }, { type: 'score', kind: 'star' });
+    assert.ok(!(await page.evaluate(() => Object.keys(window.__pocketRacers.player.stamps).some((k) => k.startsWith('ghost-kei')))));
+    await home(page);
+  });
+  await check('the garage: gold paint only where it was earned, and a colour takes it off', async () => {
+    await page.click('#btn-garage');
+    assert.ok(await page.$('.car-card.gold[data-id=zippy] .crown'));
+    await page.click('#screen-garage [data-tab=paint]');
+    const look = (id) => page.evaluate((id) => window.__pocketRacers.garage.custom(id), id);
+    await page.click('[data-key=body] [data-value="#1d4ed8"]');
+    assert.equal((await look('zippy')).finish, 'gloss');
+    await page.click('[data-key=finish] [data-value=gold]');
+    assert.equal((await look('zippy')).finish, 'gold');
+    await page.evaluate(() => window.__pocketRacers.garageScreen.preview('chomper'));
+    await page.click('[data-key=finish] [data-value=gold]');
+    assert.notEqual((await look('chomper')).finish, 'gold', 'locked');
+    await page.click('#garage-back');
+  });
+  await check('stamps survive a reload', async () => {
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    assert.deepEqual(await page.evaluate(() => ({ ...window.__pocketRacers.player.stamps })), { 'zippy:star': 30, 'zippy:flag': 2, 'zippy:jump': 3 });
+  });
+  await check('no console errors (stamps)', async () => assert.deepEqual(errors, []));
+  await context.close();
+}
+
 // ------------------------------------------------------ players + lock
 if (section('players')) {
   // An older save (from before profiles) becomes 🦊's; 🐼 is added fresh.

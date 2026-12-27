@@ -97,12 +97,13 @@ Found and fixed while building and testing:
 - [x] Device speed check before the first drive (Auto graphics)
 - [x] Backup and restore as a file or a code, with undo
 - [x] Seasonal events by calendar date: Fright Nights, Winter Lights
+- [x] Three stamps per vehicle, then gold paint; sized for small children
 
 ## Verification
 
 Headless Chromium with software rendering, in this repository's tests:
 
-- Unit tests: 255 of 255 pass.
+- Unit tests: 261 of 261 pass.
 - Every world: six events listed, all three layouts raced with five rivals.
 - All ten modes, a full championship and Free Roam played to their results.
 - All 171 vehicles loaded, selected, drawn and driven.

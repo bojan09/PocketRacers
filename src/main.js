@@ -49,6 +49,7 @@ import { LogPanel } from './ui/logPanel.js';
 import { BackupPanel, RestoreScreen } from './ui/backupPanel.js';
 import { restoreBackup } from './core/backup.js';
 import { LessonCard, FirstCarScreen } from './ui/firstDrive.js';
+import { GOALS, stampsOf, goalKind, isGold } from './data/stamps.js';
 import { SEASON_BY_ID, SEASON_MAX, dressTrack, seasonAt, seasonEvents, seasonStars } from './data/seasons.js';
 import { kitSlots } from './data/looks.js';
 import { Player } from './core/player.js';
@@ -323,12 +324,16 @@ function go(name, ...args) {
   menus[name].open(...args);
 }
 
+/** Is this drive one that fills the stamps of a vehicle? (Own ones, not yet gold.) */
+const earning = () => !(race instanceof Lesson) && garage.owns(car.id) && !isGold(player.stamps, car.id);
+
 function showDriving() {
   clearScreens();
   $('hud').hidden = false;
   controlsEl.hidden = false;
   input.touch.enabled = true;
   mode = 'driving';
+  hud.setStamps(earning() ? stampsOf(player.stamps, car.id) : null);
   autoQuality?.reset();
   blackbox.go({ car: car.id, q: blackbox.run?.s ? blackbox.run.q : graphicsNow() });
   audio.resume();
@@ -454,7 +459,13 @@ function useVehicle(id, reset = true) {
 }
 
 const loadingScreen = new LoadingScreen();
-const rewardScreen = new RewardScreen({ sound });
+const rewardScreen = new RewardScreen({
+  sound,
+  onGold: (id) => {
+    garage.setLook(id, { finish: 'gold' });
+    if (car.id === id) useVehicle(id, false);
+  },
+});
 
 let garageFrom = 'title';
 const garageScreen = new GarageScreen({
@@ -647,6 +658,7 @@ function showResults() {
     avatar: AVATARS[profiles.current]?.icon,
     medals: r.challenge ? r.goals : e.mode === 'timetrial' ? medalTimes(e, car) : null,
     next: next?.label,
+    car: garage.owns(car.id) ? { id: car.id, stamps: stampsOf(player.stamps, car.id), gold: garage.custom(car.id).finish === 'gold' } : null,
   });
 }
 let next = null;
@@ -1032,6 +1044,15 @@ function trackEvent(e) {
       break;
   }
 }
+/** Toward the three stamps of the vehicle being driven. */
+function stampEvent(e) {
+  const kind = goalKind(e);
+  if (!kind || !garage.owns(car.id)) return;
+  const b = campaign.drove(car.id, kind);
+  if (!b) return;
+  hud.stamp(b, GOALS[kind].icon);
+  if (b.done) audio.ui(b.gold ? 'reward' : 'badge');
+}
 /** Nothing counts toward trophies in the first drive. */
 function learnt(e) {
   if (e.type === 'lesson' && e.ok) audio.ui('badge');
@@ -1283,7 +1304,10 @@ const loop = new GameLoop({
     }
     for (const e of S.events) {
       if (learning) learnt(e);
-      else trackEvent(e);
+      else {
+        trackEvent(e);
+        stampEvent(e);
+      }
       if (worldMode) renderer.worldEvent(e, free);
       else renderer.onEvent(e, session);
       audio.onEvent(e);

@@ -2,6 +2,7 @@
 
 import { SPEED_TO_KMH } from '../sim/session.js';
 import { icon } from './icons.js';
+import { carStamps, fillStamp } from './carStamps.js';
 
 const MEDAL = ['gold', 'silver', 'bronze'];
 
@@ -29,6 +30,7 @@ export class Hud {
       pos: document.getElementById('hud-pos'),
       posPill: document.getElementById('hud-pos-pill'),
       countdown: document.getElementById('countdown'),
+      car: document.getElementById('hud-car'),
       goal: document.getElementById('hud-goal'),
       goalLeft: document.getElementById('goal-left'),
       goalValue: document.getElementById('goal-value'),
@@ -68,6 +70,19 @@ export class Hud {
     this.el.goalLives.hidden = st.lives === null;
     // Bronze to gold, left to right.
     this.el.goalMarks.innerHTML = [2, 1, 0].map((i) => `<span data-medal="${3 - i}" style="--medal: var(--${MEDAL[i]})">${icon('medal')}${race.goals[i].toLocaleString('en')}</span>`).join('');
+  }
+
+  /** The three stamps of the vehicle being driven, or null for none. */
+  setStamps(stamps) {
+    this.el.car.hidden = !stamps;
+    this.el.car.replaceChildren(...(stamps ? carStamps(stamps) : []));
+  }
+
+  /** One of them filled a little further (what Campaign.drove returned). */
+  stamp(b, ic) {
+    fillStamp(this.el.car, b);
+    if (b.gold) this.popup('', '', 'stamped', `${icon('crown')} GOLD`);
+    else if (b.done) this.popup('', '', 'stamped', `${icon(ic)}${icon('check')}`);
   }
 
   /** Score, clock, shields and the way to the next medal. */

@@ -80,3 +80,63 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The three stamps of a vehicle: rings that fill, then solid. */
+.car-stamps {
+  display: flex;
+  gap: 7px;
+}
+.car-stamps[hidden] {
+  display: none;
+}
+.car-stamp {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.car-stamp i {
+  width: var(--stamp, 38px);
+  height: var(--stamp, 38px);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: calc(var(--stamp, 38px) * 0.4);
+  color: #fff;
+  background:
+    radial-gradient(closest-side, #1b2230 76%, transparent 78%),
+    conic-gradient(var(--gold) calc(var(--k) * 1turn), rgba(255, 255, 255, 0.28) 0);
+}
+.car-stamp.done i {
+  color: var(--signal-ink);
+  background: var(--gold);
+}
+.car-stamp small,
+.garage-title .car-stamp small {
+  display: block;
+  margin: 0;
+  font: 600 12.5px/1 var(--head);
+  color: #fff;
+}
+.car-stamp.done small {
+  color: var(--gold);
+}
+.car-stamp.bump i {
+  animation: stamp-bump 0.35s var(--ease);
+}
+.car-stamp.done.bump i {
+  animation: stamp-done 0.9s var(--ease);
+}
+@keyframes stamp-bump {
+  40% {
+    transform: scale(1.22);
+  }
+}
+@keyframes stamp-done {
+  35% {
+    transform: scale(1.7) rotate(-14deg);
+  }
+}
+/* A vehicle picture in gold paint. */
+.gold .car-pic {
+  filter: grayscale(1) brightness(1.15) sepia(1) saturate(4.5) hue-rotate(-8deg);
+}

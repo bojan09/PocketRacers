@@ -85,6 +85,8 @@ export const ACHIEVEMENTS = [
   { id: 'cars-15', icon: 'garage', name: 'Big Garage', desc: 'Own 15 vehicles', stat: 'owned', goal: 15, reward: 3000 },
   { id: 'cars-40', icon: 'garage', name: 'Curator', desc: 'Own 40 vehicles', stat: 'owned', goal: 40, reward: 8000 },
   { id: 'cars-100', icon: 'garage', name: 'Museum', desc: 'Own 100 vehicles', stat: 'owned', goal: 100, reward: 25000 },
+  { id: 'golds-5', icon: 'crown', name: 'Golden Garage', desc: 'Earn all three stamps on 5 vehicles', stat: 'golds', goal: 5, reward: 4000 },
+  { id: 'golds-25', icon: 'crown', name: 'Midas Touch', desc: 'Earn all three stamps on 25 vehicles', stat: 'golds', goal: 25, reward: 20000 },
   { id: 'mechanic', icon: 'gear', name: 'Mechanic', desc: 'Buy an upgrade', stat: 'upgrades', goal: 1, reward: 200 },
   { id: 'maxed', icon: 'gear', name: 'Maxed Out', desc: 'Upgrade one part to level 5', stat: 'maxUpgrade', goal: 5, reward: 1000 },
   { id: 'style', icon: 'paint', name: 'Show Off', desc: 'Fit neon lights or a body kit', stat: 'styled', goal: 1, reward: 200 },

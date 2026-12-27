@@ -144,6 +144,12 @@ button {
   display: none;
 }
 
+#hud-car {
+  --stamp: 40px;
+  margin: 2px 0 0 2px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.45));
+}
+
 .hud-chip {
   display: flex;
   align-items: center;
@@ -435,6 +441,12 @@ button {
 .popup.big {
   font-size: 34px;
   color: var(--signal);
+}
+.popup.stamped {
+  order: -1;
+  font-size: 58px;
+  color: var(--signal);
+  animation-duration: 1.7s;
 }
 .popup .ico {
   vertical-align: -0.2em;
