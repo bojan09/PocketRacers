@@ -13,6 +13,7 @@
     "layouts": "node tools/layout-meta.mjs",
     "thumbs": "node tools/thumbs.mjs",
     "art": "node tools/worldart.mjs",
+    "icon": "node tools/icon.mjs",
     "sw": "node tools/precache.mjs"
   }
 }

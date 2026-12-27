@@ -51,7 +51,8 @@ export function startWreck(s, dir, how, rand) {
  */
 export function stepWreck(s, dt) {
   s.wreck -= dt;
-  s.speed *= Math.exp(-1.25 * dt);
+  // It flies on freely and only loses speed once it scrapes along.
+  s.speed *= Math.exp(-(s.air > 0 ? 0.3 : 2.5) * dt);
   s.latVel *= Math.exp(-1.6 * dt);
   s.vy -= G * dt;
   s.air += s.vy * dt;

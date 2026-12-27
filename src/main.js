@@ -595,8 +595,6 @@ const badgesScreen = new BadgesScreen({
   records,
   garage,
   click,
-  // One notice at a time while driving, so the road stays clear.
-  room: () => (mode === 'driving' ? 1 : 3),
   onBack: () => {
     sound('back');
     toTitle();

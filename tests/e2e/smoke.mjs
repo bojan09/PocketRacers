@@ -503,7 +503,11 @@ if (section('garage')) {
     await page.click('#garage-undo');
     await page.click('#garage-undo');
     assert.deepEqual(await look(), before);
+    // Undo belongs to one vehicle: another one starts without a history.
+    await page.click('#garage-next');
     assert.ok(await page.isDisabled('#garage-undo'));
+    await page.click('#garage-prev');
+    assert.deepEqual(await look(), before);
   });
   await check('✓ picks the vehicle and goes home; it drives', async () => {
     await page.click('#garage-action');

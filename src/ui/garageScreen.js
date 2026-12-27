@@ -186,7 +186,7 @@ export class GarageScreen {
 
   open() {
     this.previewId = this.garage.selected;
-    this.history.length = 0;
+    this.history.length = 0; // undo belongs to one vehicle
     this.root.hidden = false;
     this.onPreview(this.previewId);
     this.openTab(this.tab);
@@ -263,7 +263,7 @@ export class GarageScreen {
     this.previewId = id;
     this.yaw = START_YAW;
     this.idle = 0;
-    this.history.length = 0;
+    this.history.length = 0; // undo belongs to one vehicle
     this.onPreview(id);
     this.render();
   }
@@ -300,6 +300,7 @@ export class GarageScreen {
   }
 
   renderHead() {
+    $('garage-undo').disabled = !this.history.length;
     const v = this.vehicle;
     const { garage } = this;
     $('garage-name').textContent = v.name;
@@ -353,7 +354,7 @@ export class GarageScreen {
       const owned = this.garage.owns(v.id);
       const using = v.id === this.garage.selected;
       const u = owned ? null : unlockState(v, ctx);
-      const note = owned ? (using ? el('span', { class: 'tag', text: 'In use' }) : null) : el('span', { class: 'price', html: `${icon(u.ok ? 'star' : u.icon)}${u.prize ? `${u.have}/${u.need}` : u.icon === 'user' || u.icon === 'star' ? (u.ok ? v.price.toLocaleString('en') : u.need) : v.price.toLocaleString('en')}` });
+      const note = owned ? (using ? el('span', { class: 'tag', text: 'In use' }) : null) : el('span', { class: 'price', html: `${icon(u.ok || !['user', 'star'].includes(u.icon) && !u.prize ? 'coin' : u.icon)}${u.prize ? `${u.have}/${u.need}` : u.icon === 'user' || u.icon === 'star' ? (u.ok ? v.price.toLocaleString('en') : u.need) : v.price.toLocaleString('en')}` });
       grid.append(
         el(
           'button',
@@ -387,7 +388,7 @@ export class GarageScreen {
 
   undo() {
     const last = this.history.pop();
-    if (!last || last.id !== this.previewId) return this.nope($('garage-undo'));
+    if (!last) return this.nope($('garage-undo'));
     this.click();
     this.garage.setLook(last.id, last.look, true);
     this.lookChanged();
@@ -423,7 +424,6 @@ export class GarageScreen {
     this.onPreview(this.previewId);
     this.renderHead();
     if (this.tab !== 'cars' && this.tab !== 'tune') this.renderLooks();
-    $('garage-undo').disabled = !this.history.length;
   }
 
   /** Current value of every choice, defaults filled in. */
@@ -440,7 +440,6 @@ export class GarageScreen {
 
   /** (Re)build the open customisation tab, keeping its scroll position. */
   renderLooks() {
-    $('garage-undo').disabled = !this.history.length;
     const box = this.root.querySelector(`.tab-body[data-body="${this.tab}"]`);
     const top = box.scrollTop;
     const { look, now } = this.current();

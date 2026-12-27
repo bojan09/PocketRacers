@@ -15,7 +15,7 @@ import { TOTAL_STARS } from '../core/career.js';
 const fmt = (n) => (Number.isInteger(n) ? n.toLocaleString('en') : n.toFixed(1));
 
 export class BadgesScreen {
-  /** @param o {achievements, player, career, records, garage, room, onBack, click} */
+  /** @param o {achievements, player, career, records, garage, onBack, click} */
   constructor(o) {
     Object.assign(this, o);
     this.root = $('screen-badges');
@@ -139,7 +139,8 @@ export class BadgesScreen {
       this.inline.append(el('span', { class: 'badge-chip', title: text, html: icon(ic) }, el('span', { text }), c && el('b', { text: `+${credits(c)}` })));
       return;
     }
-    if (this.pops.children.length >= this.room()) {
+    // One at a time, so neither the road nor a menu disappears behind them.
+    if (this.pops.children.length) {
       this.waiting.push({ icon: ic, kicker, text, credits: c });
       return;
     }
@@ -147,7 +148,7 @@ export class BadgesScreen {
     node.addEventListener('animationend', (e) => {
       if (e.animationName !== 'notice-out') return;
       node.remove();
-      while (this.waiting.length && this.pops.children.length < this.room()) this.notice(this.waiting.shift());
+      if (this.waiting.length) this.notice(this.waiting.shift());
     });
     this.pops.append(node);
   }

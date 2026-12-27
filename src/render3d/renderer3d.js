@@ -1941,7 +1941,7 @@ export class Renderer3D {
     if (p.sliding) {
       for (const w of rear) {
         transformPoint(P, carM, [w[0], 0.1, w[2]]);
-        if (chance(30)) this.particles.spawn('smoke', P[0], P[1], P[2], vx * 0.25 + (r() - 0.5), 0.6 + r(), vz * 0.25 + (r() - 0.5), 0.35, 1.0, 1.6, this.smokeColour());
+        if (chance(p.drift ? 55 : 30)) this.particles.spawn('smoke', P[0], P[1], P[2], vx * 0.35 + (r() - 0.5), 0.6 + r(), vz * 0.35 + (r() - 0.5), p.drift ? 0.5 : 0.35, 1.0, p.drift ? 2.2 : 1.6, this.smokeColour());
       }
     }
     if (p.offroad && Math.abs(sp) > 0.08) {

@@ -258,7 +258,7 @@ export class Minimap {
     // land around the car.
     const endless = this.world.endless;
     const span = endless ? LOCAL_SPAN * 0.9 : this.world.radius * 2.15;
-    const s = Math.min(cv.width, cv.height) / span;
+    const s = (endless ? Math.max : Math.min)(cv.width, cv.height) / span;
     const cx = endless ? p.x : 0;
     const cz = endless ? p.z : 0;
     g.fillStyle = endless ? FOG : '#2f7fd0';

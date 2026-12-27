@@ -364,7 +364,9 @@ export class DrivingSession {
     // Guard rails and world bounds.
     p.scraping = false;
     if (seg.rail) {
-      const limit = 1.12 - carHalf;
+      // A car sliding sideways takes up more of the road.
+      const slide = p.driftAngle ? carHalf * (Math.cos(p.driftAngle) + 2.2 * Math.abs(Math.sin(p.driftAngle)) - 1) : 0;
+      const limit = 1.12 - carHalf - slide;
       // No rail where a shortcut leaves or joins.
       if (Math.abs(p.x) > limit && !T.openSide(p.z, p.x, p.route)) {
         p.x = Math.sign(p.x) * limit;
@@ -452,7 +454,8 @@ export class DrivingSession {
   takedown(c, how, dir, racer) {
     const s = racer ? c.p : c;
     startWreck(s, dir, how, this.rand);
-    if (!racer) s.speed = Math.max(s.speed, this.player.speed * 0.75);
+    // Thrown ahead of the player, so the crash plays out in view.
+    s.speed = Math.max(s.speed, this.player.speed * (racer ? 1.2 : 1.04));
     s.knockTime = -10;
     this.player.speed *= racer ? 0.98 : 0.97;
     this.emit({ type: 'takedown', racer, how, name: c.name, id: racer ? this.racers.indexOf(c) : c.id, z: s.z, x: s.x, route: s.route || 0, bounty: !!c.bounty });
