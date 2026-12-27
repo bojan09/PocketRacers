@@ -4,6 +4,7 @@
 
 import { approach, clamp, loopDelta, mulberry32, wrap } from '../core/util.js';
 import { AIR_GRAVITY, rampLift } from '../world/track3d.js';
+import { HAZARDS, PATCHES, hazardPose, stormAt } from '../world/hazards.js';
 import { FunSystem } from './fun.js';
 
 export const SPEED_TO_KMH = 0.015;
@@ -72,7 +73,11 @@ export function newCarState(z = 0, x = 0) {
     // Super Nitro: charge (0..1) filled by tricks; superTime > 0 while active.
     superCharge: 0,
     superTime: 0,
-      };
+    // Which road: 0 = the main track, else a shortcut (see world/routes.js).
+    route: 0,
+    surface: null, // name of the patch under the wheels (ice, water, sand ...)
+    hazardTime: -10,
+  };
   st.z = st.prevZ = z;
   st.x = st.prevX = x;
   return st;
@@ -233,7 +238,10 @@ export class DrivingSession {
     if (p.hitCooldown > 0) p.hitCooldown -= dt;
     if (p.boostTime > 0) p.boostTime -= dt;
 
-    const seg = T.findSegment(p.z);
+    const seg = T.segAt(p.z, p.route);
+    // A shortcut's own width: sideways speeds and sizes are in road half-widths.
+    const wide = p.route ? T.routes[p.route - 1].k : 1;
+    const carHalf = b.carHalf * wide;
 
     // --- Steering -------------------------------------------------------
     const target = clamp(input.steer, -1, 1);
@@ -247,6 +255,8 @@ export class DrivingSession {
 
     // --- Longitudinal ---------------------------------------------------
     p.offroad = Math.abs(p.x) > 1;
+    const patch = p.airborne || !T.patches.length ? null : this.patchUnder(p);
+    p.surface = patch ? patch.kind : null;
     const brake = clamp(input.brake, 0, 1);
     const padBoost = p.boostTime > 0;
     if (p.superTime > 0) p.superTime = Math.max(0, p.superTime - dt);
@@ -288,6 +298,15 @@ export class DrivingSession {
         p.speed = approach(p.speed, 0, h.coastDecel * dt);
       }
     }
+    if (patch) {
+      const P = PATCHES[patch.kind];
+      const save = P.stat ? (h[P.stat] ?? 0) : 0;
+      // Loose or deep ground slows a car; the right one hardly notices.
+      if (P.drag) p.speed -= p.speed * P.drag * (1 - save) * dt;
+      if (P.burn) p.nitroFuel = Math.max(0, p.nitroFuel - P.burn * dt);
+      if (patch !== p.lastPatch && b.isPlayer) this.emit({ type: 'patch', kind: patch.kind });
+    }
+    p.lastPatch = patch;
     if (p.speed > top && !p.airborne) p.speed = Math.max(top, p.speed - (p.offroad ? h.offroadDecel : h.coastDecel * 1.5) * dt);
     // Gentle gravity on hills: uphill costs a little speed, downhill adds some.
     if (seg.slope && p.speed !== 0 && !p.airborne) p.speed = Math.max(-h.reverseMax, p.speed - seg.slope * GRAVITY * dt);
@@ -299,31 +318,40 @@ export class DrivingSession {
     const assist = b.isPlayer && this.assist;
     if (assist && !this.roam && !p.airborne) {
       // Near the edge, steer back toward the road (stronger the further out).
-      const out = Math.abs(p.x) - (ASSIST.edge - b.carHalf);
+      const out = Math.abs(p.x) - (ASSIST.edge - carHalf);
       if (out > 0) latTarget -= Math.sign(p.x) * Math.min(1, out * 5) * h.steerSpeed * ASSIST.pull * authority;
     }
-    const grip = p.airborne ? 2 : h.grip * (p.offroad ? h.offroadGrip : 1) * this.surfaceGrip;
+    let surface = this.surfaceGrip;
+    if (surface < 1) surface += (1 - surface) * (h.iceGrip ?? 0);
+    if (patch) {
+      const P = PATCHES[patch.kind];
+      surface *= P.grip + (1 - P.grip) * (P.stat ? (h[P.stat] ?? 0) : 0);
+    }
+    const grip = p.airborne ? 2 : h.grip * (p.offroad ? h.offroadGrip : 1) * surface;
+    latTarget += this.windAt(p);
     p.latVel += (latTarget - p.latVel) * (1 - Math.exp(-grip * dt));
     // Banked corners cancel part of the outward push.
     const centrifugal = p.airborne ? 0 : seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0)) * (assist ? ASSIST.centrifugal : 1);
-    p.x += (p.latVel - centrifugal) * dt;
+    p.x += (p.latVel - centrifugal) * wide * dt;
     p.sliding = !p.airborne && sp > 0.5 && ((Math.abs(centrifugal) > 1.1 && Math.abs(p.steer) > 0.6) || (p.braking && sp > 0.7));
 
     // Guard rails and world bounds.
     p.scraping = false;
     if (seg.rail) {
-      const limit = 1.12 - b.carHalf;
-      if (Math.abs(p.x) > limit) {
+      const limit = 1.12 - carHalf;
+      // No rail where a shortcut leaves or joins.
+      if (Math.abs(p.x) > limit && !T.openSide(p.z, p.x, p.route)) {
         p.x = Math.sign(p.x) * limit;
         if (Math.sign(p.latVel) === Math.sign(p.x)) p.latVel *= -0.3;
         p.speed -= p.speed * 0.9 * dt;
         p.scraping = Math.abs(p.speed) > 300;
       }
     }
-    p.x = clamp(p.x, -2.8, 2.8);
+    p.x = clamp(p.x, -2.8 * wide, 2.8 * wide);
+    if (T.routes.length) this.changeRoad(b);
 
     // --- Advance along the track ----------------------------------------
-    let z = p.z + p.speed * dt;
+    let z = p.z + p.speed * (p.route ? T.routeGain(p.route) : 1) * dt;
     if (p.speed > 0 && !p.timing) p.timing = true;
     if (p.timing) p.lapTime += dt;
     if (z >= L) {
@@ -340,6 +368,87 @@ export class DrivingSession {
 
     this.updateAir(b, dt);
     this.collideScenery(b);
+    if (T.hazards.length) this.meetHazards(b);
+  }
+
+  /** Move a car between the main road and a shortcut when it crosses over. */
+  changeRoad(b) {
+    const p = b.p;
+    const T = this.track;
+    const to = T.switchRoute(p.z, p.x, p.route);
+    if (!to) return;
+    const was = p.route ? T.routes[p.route - 1].k : 1;
+    const now = to.route ? T.routes[to.route - 1].k : 1;
+    const dx = (p.x - p.prevX) * (now / was);
+    p.route = to.route;
+    p.x = to.x;
+    p.prevX = to.x - dx;
+    if (b.isPlayer) {
+      if (to.route) this.emit({ type: 'shortcut', route: to.route, name: T.routes[to.route - 1].name });
+      this.tookRoute = to.route || this.tookRoute;
+    }
+  }
+
+  /** The slippery or slow patch a car is standing on, if any. */
+  patchUnder(p) {
+    if (p.air > 0.05 || p.route) return null;
+    for (const q of this.track.patches) if (p.z >= q.z0 && p.z <= q.z1 && p.x >= q.xa && p.x <= q.xb) return q;
+    return null;
+  }
+
+  /** Sideways push of wind zones and storm gusts, in half-widths per second. */
+  windAt(p) {
+    let w = 0;
+    const T = this.track;
+    for (const z of T.zones) if (z.kind === 'wind' && p.z >= z.z0 && p.z <= z.z1 && !p.route) w += z.value * (0.6 + 0.4 * Math.sin(this.time * 1.9));
+    const storm = T.def.env?.storm;
+    if (storm?.wind) w += storm.wind * stormAt(storm, this.time) * Math.sin(this.time * 0.8);
+    return w && T.segAt(p.z, p.route).tunnel ? 0 : w;
+  }
+
+  /** Gravity share at a car: some worlds have low-gravity stretches. */
+  gravityAt(p) {
+    let g = this.track.def.env?.gravity ?? 1;
+    for (const z of this.track.zones) if (z.kind === 'lowgrav' && p.z >= z.z0 && p.z <= z.z1) g *= z.value;
+    return g;
+  }
+
+  /** Moving obstacles: bump, launch or scorch. */
+  meetHazards(b) {
+    const p = b.p;
+    if (p.route || this.time - p.hazardTime < 1.1) return;
+    const T = this.track;
+    for (const h of T.hazards) {
+      const K = HAZARDS[h.kind];
+      const d = loopDelta(p.z, h.z, T.length) * T.metresPerUnit;
+      if (Math.abs(d) > K.half[1] + (b.car.lengthWorld * T.metresPerUnit) / 2) continue;
+      const q = hazardPose(h, this.time);
+      if (!q.on || p.air > q.y + K.half[2] || p.air + 1.2 < q.y) continue;
+      const dx = p.x - q.x;
+      if (Math.abs(dx) > b.carHalf * 0.9 + K.half[0] / T.roadHalfWidthM) continue;
+      p.hazardTime = this.time;
+      const tough = b.car.handling.tough ?? 0;
+      const side = Math.sign(dx) || 1;
+      if (b.isPlayer && p.superTime > 0 && K.hit !== 'launch') continue; // Super Nitro barges through
+      if (K.hit === 'launch') {
+        p.airborne = true;
+        p.airTime = 0;
+        p.vy = 9.5;
+        p.air = Math.max(p.air, 0.05);
+        p.onRamp = null;
+        if (b.isPlayer) this.emit({ type: 'takeoff', trick: null, hazard: h.kind });
+      } else if (K.hit === 'puff') {
+        p.speed *= 0.94 + 0.05 * tough;
+      } else if (K.hit === 'burn') {
+        p.speed *= 0.72 + 0.2 * tough;
+        p.nitroFuel = Math.max(0, p.nitroFuel - 0.25);
+      } else {
+        p.speed *= 0.45 + 0.4 * tough;
+        p.latVel = side * 1.6;
+      }
+      if (b.isPlayer) this.emit({ type: 'hazard', kind: h.kind, id: h.id, hit: K.hit, strength: K.hit === 'puff' ? 0.25 : 0.8 * (1 - tough * 0.5) });
+      return;
+    }
   }
 
   /** Ramps launch the car; gravity brings it back down. */
@@ -349,7 +458,7 @@ export class DrivingSession {
     const T = this.track;
     const L = T.length;
     const mpu = T.metresPerUnit;
-    const G = AIR_GRAVITY * (T.def.env?.gravity ?? 1); // the Moon is floatier
+    const G = AIR_GRAVITY * this.gravityAt(p); // the Moon is floatier
     if (p.airborne) {
       p.vy -= G * dt;
       p.air += p.vy * dt;
@@ -385,7 +494,7 @@ export class DrivingSession {
       p.roll = Math.abs(p.roll) < 0.002 ? 0 : p.roll * k;
     }
     let ramp = null;
-    for (const r of T.ramps || []) {
+    for (const r of p.route ? [] : T.ramps || []) {
       if (wrap(p.z - r.z0, L) < r.z1 - r.z0 && p.x >= r.xa && p.x <= r.xb) {
         ramp = r;
         break;
@@ -438,7 +547,7 @@ export class DrivingSession {
     }
     for (const r of this.racers) {
       const ahead = loopDelta(p.z, r.p.z, this.track.length);
-      if (ahead > 0 && ahead < SHOCKWAVE_RANGE * 0.5 && Math.abs(r.p.x - p.x) < 0.5) this.shove(r, Math.sign(r.p.x - p.x) || 1);
+      if (r.p.route === p.route && ahead > 0 && ahead < SHOCKWAVE_RANGE * 0.5 && Math.abs(r.p.x - p.x) < 0.5) this.shove(r, Math.sign(r.p.x - p.x) || 1);
     }
   }
 
@@ -458,10 +567,11 @@ export class DrivingSession {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i];
         const b = all[j];
-        if (Math.abs(a.p.air - b.p.air) > 1.1) continue;
+        if (a.p.route !== b.p.route || Math.abs(a.p.air - b.p.air) > 1.1) continue;
         const d = loopDelta(a.p.z, b.p.z, L); // > 0: b ahead of a
         const len = (a.car.lengthWorld + b.car.lengthWorld) / 2;
-        const wid = (a.carHalf + b.carHalf) * 0.9;
+        const wide = a.p.route ? this.track.routes[a.p.route - 1].k : 1;
+        const wid = (a.carHalf + b.carHalf) * 0.9 * wide;
         const dx = b.p.x - a.p.x;
         if (Math.abs(d) >= len || Math.abs(dx) >= wid) continue;
         const [back, front] = d > 0 ? [a, b] : [b, a];
@@ -533,6 +643,7 @@ export class DrivingSession {
     const T = this.track;
     const dir = p.speed > 0 ? 1 : -1;
     const half = b.car.lengthWorld / 2;
+    if (p.route) return; // shortcuts have rails and no scenery on them
     const seg = T.findSegment(p.z + dir * half);
     for (const s of seg.sprites) {
       if (!s.solid) continue;
@@ -543,7 +654,8 @@ export class DrivingSession {
       // Back the car out of the obstacle's segment and give a small rebound.
       const edge = dir > 0 ? seg.z - half - 1 : seg.z + T.segmentLength + half + 1;
       p.z = wrap(edge, T.length);
-      p.speed = -dir * Math.min(Math.abs(p.speed) * 0.15, 900);
+      // A tough vehicle keeps some of its speed going.
+      p.speed = -dir * Math.min(Math.abs(p.speed) * 0.15, 900) * (1 - (b.car.handling.tough ?? 0));
       p.latVel = Math.sign(dx || 1) * 0.8;
       p.hitCooldown = 0.15;
       if (b.isPlayer) this.emit({ type: 'hit', what: s.kind, strength: impact });
@@ -580,7 +692,7 @@ export class DrivingSession {
         if (gap >= 0 && gap < 0.16 && this.time - c.bumpTime > 1 && p.speed > this.car.handling.maxSpeed * 0.45) this.fun.onNearMiss();
       }
       c.ahead = nowAhead;
-      if (p.air > 1.1) continue;
+      if (p.air > 1.1 || p.route) continue;
       if (Math.abs(d) < len && Math.abs(p.x - c.x) < width) {
         c.bumpTime = this.time;
         if (p.superTime > 0) {

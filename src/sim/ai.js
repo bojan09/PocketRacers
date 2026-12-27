@@ -4,6 +4,7 @@
 // obeys exactly the same rules as the player. Pure logic, unit-tested.
 
 import { clamp, loopDelta, mulberry32 } from '../core/util.js';
+import { HAZARDS, hazardPose } from '../world/hazards.js';
 
 export const DIFFICULTY = {
   // Little Driver races: one step below the event's own level.
@@ -33,6 +34,9 @@ export class AIDriver {
     this.lane = (rand() - 0.5) * 0.7; // personal preferred line
     this.jumpy = rand() < 0.6; // goes for ramps
     this.mood = 0.97 + rand() * 0.05; // small per-driver pace spread
+    this.cunning = this.level.nitro * (0.25 + rand() * 0.6); // how often it takes shortcuts
+    this.plan = 0; // the shortcut it is heading for
+    this.pose = { x: 0, y: 0, yaw: 0, roll: 0, on: true, power: 1, warn: false };
     this.out = { steer: 0, analog: true, throttle: 1, brake: 0, nitro: false };
     this.enabled = true;
   }
@@ -69,8 +73,9 @@ export class AIDriver {
     let maxCurve = 0;
     let turn = 0; // signed curvature weighted towards nearby bends
     for (let d = 0; d <= look; d += T.segmentLength * 4) {
-      const c = T.findSegment(p.z + d).curve;
-      const assist = 1 - (T.findSegment(p.z + d).bankAssist || 0);
+      const s = T.segAt(p.z + d, p.route || (this.plan && d > 1500 ? this.plan : 0));
+      const c = s.curve;
+      const assist = 1 - (s.bankAssist || 0);
       maxCurve = Math.max(maxCurve, Math.abs(c) * assist);
       turn += c * (1 - d / (look * 1.5));
     }
@@ -90,21 +95,24 @@ export class AIDriver {
     o.throttle = p.speed < target ? 1 : 0;
     o.brake = p.speed > target * 1.12 && !p.airborne ? 0.7 : 0;
 
+    if (T.routes.length) this.chooseRoad(p, T);
+
     // --- Line: preferred lane, inside of bends, ramps, and traffic ------
     let tx = clamp(this.lane - Math.sign(turn) * Math.min(0.45, Math.abs(turn) * 0.08), -0.75, 0.75);
-    if (this.jumpy) {
+    if (this.jumpy && !p.route) {
       for (const r of T.ramps || []) {
         const ahead = loopDelta(p.z, r.z0, L);
         if (ahead > 0 && ahead < 9000) tx = r.x;
       }
     }
-    for (const b of S.boosts || T.boosts || []) {
+    for (const b of p.route ? [] : T.boosts || []) {
       const ahead = loopDelta(p.z, b.z0, L);
       if (ahead > 0 && ahead < 5000 && Math.abs(b.x - tx) < 0.5) tx = b.x;
     }
     // Avoid whatever is just ahead in our path: pick the roomier side.
     const others = [S.body, ...S.racers.filter((r) => r !== this.body)];
     for (const ob of others) {
+      if (ob.p.route !== p.route) continue;
       const ahead = loopDelta(p.z, ob.p.z, L);
       if (ahead <= 0 || ahead > 2600 + Math.max(0, p.speed - ob.p.speed) * 0.6) continue;
       if (Math.abs(ob.p.x - tx) > this.body.carHalf + ob.carHalf + 0.05) continue;
@@ -112,14 +120,26 @@ export class AIDriver {
       const right = ob.p.x + (this.body.carHalf + ob.carHalf + 0.1);
       tx = Math.abs(left - p.x) < Math.abs(right - p.x) && left > -0.85 ? left : right < 0.85 ? right : left;
     }
-    for (const c of S.traffic) {
+    for (const c of p.route ? [] : S.traffic) {
       const ahead = loopDelta(p.z, c.z, L);
       if (ahead > 0 && ahead < 3500 && Math.abs(c.x - tx) < this.body.carHalf + 0.18) tx = c.x > 0 ? c.x - 0.45 : c.x + 0.45;
     }
+    if (!p.route) tx = this.dodge(tx, p, T);
     tx = clamp(tx, -0.85, 0.85);
+    // Crossing over to a shortcut and back.
+    if (p.route) {
+      const r = T.routes[p.route - 1];
+      const u = p.z / T.segmentLength - r.i0;
+      tx = u >= r.open1 ? -r.side * 1.6 : tx * 0.4;
+    } else if (this.plan) {
+      const r = T.routes[this.plan - 1];
+      const u = p.z / T.segmentLength - r.i0;
+      if (u >= 0) tx = r.side * 1.5;
+      else tx = r.side * 0.8;
+    }
 
     // --- Steering: aim at the line, cancel the bend's outward push ------
-    const seg = T.findSegment(p.z);
+    const seg = T.segAt(p.z, p.route);
     const sp = p.speed / h.maxSpeed;
     const push = (seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0))) / h.steerSpeed;
     o.steer = p.airborne ? 0 : clamp((tx - p.x) * 2.6 - (p.latVel - push * h.steerSpeed) * 0.25 + push, -1, 1);
@@ -132,5 +152,46 @@ export class AIDriver {
     }
     o.nitro = this.wantsNitro && maxCurve < 0.6 && sp > 0.6 && p.nitroFuel > 0.25 && !p.airborne;
     return o;
+  }
+
+  /** Decide, once per approach, whether to take the next shortcut. */
+  chooseRoad(p, T) {
+    if (p.route) {
+      this.plan = 0;
+      return;
+    }
+    const u = p.z / T.segmentLength;
+    if (this.plan) {
+      const r = T.routes[this.plan - 1];
+      if (u > r.i0 + r.open0 || u < r.i0 - 90) this.plan = 0; // missed it
+      return;
+    }
+    for (const r of T.routes) {
+      if (u < r.i0 - 75 || u > r.i0 - 55) continue;
+      const key = p.lap * 10 + r.id;
+      if (this.asked === key) continue;
+      this.asked = key;
+      if (!r.gate && this.rand() < this.cunning) this.plan = r.id;
+    }
+  }
+
+  /** Steer round moving obstacles, judged by where they will be on arrival. */
+  dodge(tx, p, T) {
+    const S = this.session;
+    const speed = Math.max(3000, p.speed);
+    for (const h of T.hazards) {
+      const ahead = loopDelta(p.z, h.z, T.length);
+      if (ahead < -400 || ahead > speed * 1.5) continue;
+      const K = HAZARDS[h.kind];
+      const q = hazardPose(h, S.time + Math.max(0, ahead) / speed, this.pose);
+      if (!q.on || K.hit === 'puff') continue;
+      const room = this.body.carHalf + K.half[0] / T.roadHalfWidthM + 0.08;
+      if (Math.abs(q.x - tx) > room) continue;
+      const left = q.x - room;
+      const right = q.x + room;
+      if (left < -0.9 && right > 0.9) continue;
+      tx = left < -0.9 ? right : right > 0.9 ? left : Math.abs(left - p.x) < Math.abs(right - p.x) ? left : right;
+    }
+    return tx;
   }
 }

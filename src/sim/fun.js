@@ -6,6 +6,7 @@ import { loopDelta, wrap } from '../core/util.js';
 import { ANIMALS, ANIMAL_POINTS } from '../data/animals.js';
 import { PROP_SIZE, PROP_POINTS } from '../data/props.js';
 
+
 export const POINTS = {
   star: 50,
   nearMiss: 150,
@@ -18,6 +19,7 @@ export const POINTS = {
   corkscrew: 300, // bonus for a barrel roll with a spin
   knock: 100,
   prop: PROP_POINTS,
+  token: 500,
 };
 // Super Nitro charge (fraction of the gold meter) earned per trick.
 export const SUPER_CHARGE = {
@@ -52,6 +54,8 @@ export class FunSystem {
     this.session = session;
     /** Animal ids the current player has already found (set by the game). */
     this.known = new Set();
+    /** Hidden tokens the current player already has (set by the game). */
+    this.found = new Set();
     this.reset();
   }
 
@@ -60,13 +64,15 @@ export class FunSystem {
     this.stars = (T.starDefs || []).map((s) => ({ ...s, taken: false }));
     this.cones = (T.coneDefs || []).map((c) => ({ ...c, hitTime: -1, kickX: 0, kickZ: 0 }));
     this.props = (T.propDefs || []).map((p) => ({ ...p, hitTime: -1, kickX: 0, kickZ: 0, spin: 0 }));
+    this.roadProps = this.props.some((p) => p.road);
     const SL = T.segmentLength;
     this.animals = ANIMALS.filter((a) => a.map === T.def?.id).map((a) => ({ ...a, z: a.seg * SL, met: false, hopTime: -10 }));
+    this.tokens = (T.tokenDefs || []).map((t) => ({ ...t, taken: this.found.has(t.id) }));
     this.score = 0;
     this.combo = 1;
     this.comboLeft = 0;
     this.driftTime = 0;
-    this.stats = { stars: 0, nearMiss: 0, smash: 0, props: 0, jumps: 0, bestAir: 0, tricks: 0, knocks: 0, supers: 0 };
+    this.stats = { stars: 0, nearMiss: 0, smash: 0, props: 0, jumps: 0, bestAir: 0, tricks: 0, knocks: 0, supers: 0, tokens: 0, driftTime: 0, bestDrift: 0, bestCombo: 1 };
   }
 
   /** Stars and cones come back every lap. */
@@ -98,6 +104,7 @@ export class FunSystem {
   award(kind, base, label, extra) {
     this.combo = this.comboLeft > 0 ? Math.min(MAX_COMBO, this.combo + 1) : 1;
     this.comboLeft = COMBO_WINDOW;
+    this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
     const points = Math.round(base * this.combo);
     this.score += points;
     this.session.emit({ type: 'score', kind, points, combo: this.combo, total: this.score, label, ...extra });
@@ -117,7 +124,7 @@ export class FunSystem {
     }
 
     // Boost pads (only when the tyres touch the road).
-    if (!p.airborne && p.speed > 0) {
+    if (!p.airborne && p.speed > 0 && !p.route) {
       for (const b of T.boosts || []) {
         if (wrap(p.z - b.z0, L) < b.z1 - b.z0 && p.x >= b.xa && p.x <= b.xb) {
           if (p.boostTime < 0.2) {
@@ -130,15 +137,30 @@ export class FunSystem {
     }
 
     // Stars.
+    const route = p.route || 0;
+    const wide = route ? T.routes[route - 1].k : 1; // shortcuts are narrower
     for (const s of this.stars) {
-      if (s.taken) continue;
+      if (s.taken || (s.route || 0) !== route) continue;
       const dz = Math.abs(loopDelta(p.z, s.z, L)) * mpu;
-      if (dz > PICKUP_DZ_M || Math.abs(p.x - s.x) > STAR_DX + S.carHalf * 0.5) continue;
+      if (dz > PICKUP_DZ_M || Math.abs(p.x - s.x) > (STAR_DX + S.carHalf * 0.5) * wide) continue;
       if (Math.abs(p.air + 0.6 - s.h) > 2.4) continue;
       s.taken = true;
       this.stats.stars++;
       this.award('star', POINTS.star, 'STAR');
       this.refill(NITRO_REFILL.star);
+    }
+
+    // Hidden tokens: collected once, for good.
+    for (const t of this.tokens) {
+      if (t.taken || t.route !== route) continue;
+      if (Math.abs(loopDelta(p.z, t.z, L)) * mpu > PICKUP_DZ_M + 0.6 || Math.abs(p.x - t.x) > (STAR_DX + 0.05 + S.carHalf * 0.6) * wide) continue;
+      if (Math.abs(p.air + 0.8 - t.h) > 3) continue;
+      t.taken = true;
+      this.found.add(t.id);
+      this.stats.tokens++;
+      this.score += POINTS.token;
+      S.emit({ type: 'token', id: t.id, found: this.tokens.filter((q) => q.taken).length, total: this.tokens.length });
+      S.emit({ type: 'score', kind: 'token', points: POINTS.token, combo: 1, total: this.score, label: 'TOKEN' });
     }
 
     // Hidden animals: say hello when driving past (once a lap). The first
@@ -158,7 +180,7 @@ export class FunSystem {
     }
 
     // Cones: knocked flying, a tiny speed loss, points.
-    if (p.air < 0.8) {
+    if (p.air < 0.8 && !route) {
       for (const c of this.cones) {
         if (c.hitTime >= 0) continue;
         const d = loopDelta(p.z, c.z, L) * mpu;
@@ -174,19 +196,20 @@ export class FunSystem {
     }
 
     // Smashable props on the verges: knocked flying, a small speed loss.
-    if (p.air < 0.8 && Math.abs(p.x) > 0.85) {
+    if (p.air < 0.8 && (this.props.length && (this.roadProps || route || Math.abs(p.x) > 0.85))) {
       const rw = T.roadHalfWidthM;
       for (const o of this.props) {
-        if (o.hitTime >= 0) continue;
+        if (o.hitTime >= 0 || (o.route || 0) !== route) continue;
         const d = loopDelta(p.z, o.z, L) * mpu;
         if (Math.abs(d) > PROP_DZ_M + (o.kind === 'fence' ? 0.8 : 0)) continue;
-        if (Math.abs(p.x - o.x) > S.carHalf + (PROP_SIZE[o.kind] || 0.4) / rw) continue;
+        if (Math.abs(p.x - o.x) > (S.carHalf + (PROP_SIZE[o.kind] || 0.45) / rw) * wide) continue;
         o.hitTime = S.time;
         // Away from the road and ahead of the car, so it never flies into the camera.
-        o.kickX = Math.sign(o.x) * (3 + S.rand() * 3);
+        o.kickX = (o.road || o.gate ? Math.sign(o.x - p.x) || 1 : Math.sign(o.x)) * (3 + S.rand() * 3);
         o.kickZ = Math.min(48, Math.max(6, p.speed * mpu * 1.15));
         o.spin = (S.rand() - 0.5) * 12;
-        p.speed *= 0.95;
+        // Heavy obstacles on the road cost more; tough vehicles barely notice.
+        p.speed *= 1 - (o.road ? 0.12 : 0.05) * (1 - (S.car.handling.tough ?? 0));
         this.stats.props++;
         this.award('prop', POINTS.prop, 'SMASH', { prop: o.kind });
         this.refill(NITRO_REFILL.smash);
@@ -197,17 +220,25 @@ export class FunSystem {
     if (p.sliding && !p.airborne) {
       this.driftTime += dt;
       if (this.driftTime > 3) {
-        this.award('drift', POINTS.driftPerSecond * this.driftTime, 'DRIFT', { seconds: this.driftTime });
+        this.scoreDrift();
         this.refill(NITRO_REFILL.driftPerSecond * this.driftTime);
         this.driftTime = 0;
       }
     } else if (this.driftTime > 0) {
       if (this.driftTime > 0.6) {
-        this.award('drift', POINTS.driftPerSecond * this.driftTime, 'DRIFT', { seconds: this.driftTime });
+        this.scoreDrift();
         this.refill(NITRO_REFILL.driftPerSecond * this.driftTime);
       }
       this.driftTime = 0;
     }
+  }
+
+  /** Points for a slide just finished; drift cars earn more. */
+  scoreDrift() {
+    const t = this.driftTime;
+    this.stats.driftTime += t;
+    this.stats.bestDrift = Math.max(this.stats.bestDrift, t);
+    this.award('drift', POINTS.driftPerSecond * t * (this.session.car.handling.drift ?? 1), 'DRIFT', { seconds: t });
   }
 
   /**

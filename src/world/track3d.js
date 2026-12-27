@@ -7,6 +7,8 @@
 // Simulation units: 240 units = 1 metre (handling values were tuned in units).
 
 import { PROP_KINDS } from '../data/props.js';
+import { buildRoutes, installRoutes } from './routes.js';
+import { layoutFeatures } from './layoutFeatures.js';
 import { clamp, mulberry32, wrap } from '../core/util.js';
 
 export const UNITS_PER_METRE = 240;
@@ -159,7 +161,7 @@ export function buildTrack3D(def) {
     const f = flagsOf(i);
     const T = tangent[i];
     const flat = norm3(cross(T, up));
-    const plain = f.bridge || f.noBank;
+    const plain = f.bridge || f.elevated || f.noBank;
     const bank = plain ? 0 : clamp(K[i] * 4.6, -MAX_BANK, MAX_BANK);
     const { R, U } = bankedBasis(T, flat, bank);
     segments.push({
@@ -169,8 +171,9 @@ export function buildTrack3D(def) {
       slope: T[1] / (Math.hypot(T[0], T[2]) || 1),
       bank,
       bankAssist: Math.min(1, Math.abs(bank) / MAX_BANK) * 0.35,
-      rail: !!(f.rail || f.bridge || f.tunnel),
+      rail: !!(f.rail || f.bridge || f.elevated || f.tunnel),
       bridge: !!f.bridge,
+      elevated: !!f.elevated,
       tunnel: !!f.tunnel,
       span: span[i],
       pos: pos[i],
@@ -193,12 +196,15 @@ export function buildTrack3D(def) {
     s.U = b.U;
   });
 
-  placeScenery(def, segments);
-
   const roadHalfWidthM = def.roadHalfWidth / UNITS_PER_METRE;
   const length = count * SL;
-  const features = buildFeatures(def, segments, step / SL, count);
-  const propDefs = placeProps(def, segments, step / SL);
+  const routes = buildRoutes(def, segments, step, CURVE_PER_CURVATURE);
+  // Worlds describe where things go as fractions of the lap; the older maps
+  // give segment numbers.
+  const laid = def.world ? layoutFeatures(def, segments, step, routes) : null;
+  placeScenery(def, segments);
+  const features = buildFeatures(def, segments, step / SL, count, laid);
+  const propDefs = laid ? laid.smash : placeProps(def, segments, step / SL);
 
   const track = {
     def,
@@ -234,8 +240,13 @@ export function buildTrack3D(def) {
       }
       return out;
     },
+    hazards: laid?.hazards || [],
+    patches: laid?.patches || [],
+    zones: laid?.zones || [],
+    tokenDefs: laid?.tokens || [],
+    decor: laid?.decor || [],
   };
-  return track;
+  return installRoutes(track, routes);
 }
 
 /** Rotate the flat right vector about the tangent by the bank angle. */
@@ -270,9 +281,9 @@ export function rampLift(r, x) {
 
 export const NOMINAL_JUMP_SPEED = 47; // m/s (about top speed) used to lay stars along jump arcs
 
-function buildFeatures(def, segments, mpu, count) {
+function buildFeatures(def, segments, mpu, count, laid) {
   const SL = def.segmentLength;
-  const f = def.features || {};
+  const f = laid || def.features || {};
   const ramps = (f.ramps || []).map((r) => {
     const lenSegs = Math.round(r.length / (SL * mpu));
     return {
@@ -297,7 +308,7 @@ function buildFeatures(def, segments, mpu, count) {
   });
   const stars = [];
   for (const row of f.stars || []) {
-    for (let k = 0; k < row.count; k++) stars.push({ z: (row.seg + k * row.every) * SL, x: row.x, h: row.h ?? 0.9 });
+    for (let k = 0; k < row.count; k++) stars.push({ z: (row.seg + k * row.every) * SL, x: row.x, h: row.h ?? 0.9, ...(row.route && { route: row.route }) });
   }
   // Arcs of stars along each ramp's jump at a typical speed.
   const g = AIR_GRAVITY * (def.env?.gravity ?? 1);
@@ -342,7 +353,7 @@ function placeScenery(def, segments) {
   const count = segments.length;
   const blocked = (i) => {
     const s = segments[((i % count) + count) % count];
-    return s.bridge || s.tunnel;
+    return s.bridge || s.tunnel || s.elevated;
   };
 
   // Start gantry.
@@ -355,11 +366,12 @@ function placeScenery(def, segments) {
     const c = segments[i].curve;
     if (Math.abs(c) >= 3.2 && !blocked(i)) {
       const side = c > 0 ? -1 : 1;
+      if (segments[i].fork === side) continue; // keep shortcut entrances clear
       segments[i].sprites.push(makeObject(c > 0 ? 'chevronR' : 'chevronL', side * 1.32, { yaw: 0 }));
     }
   }
 
-  for (const rule of def.scenery) {
+  for (const rule of def.scenery || []) {
     if (rule.at) {
       for (const a of rule.at) {
         const seg = segments[a.seg % count];
