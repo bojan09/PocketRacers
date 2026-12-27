@@ -63,8 +63,8 @@ export class Campaign {
   }
 
   /** The next open event of a world without stars, or null. */
-  nextInWorld(world, after = null) {
-    const list = eventsOf(world).filter((e) => e !== after && this.eventOpen(e));
+  nextInWorld(world, after = null, skip = () => false) {
+    const list = eventsOf(world).filter((e) => e !== after && this.eventOpen(e) && !skip(e));
     return list.find((e) => !this.career.stars(e.id)) || null;
   }
 
@@ -152,13 +152,13 @@ export class Campaign {
 
   /**
    * Settle a finished run.
-   * @param run {event, results, car, score, laps, trackId}
+   * @param run {event, results, car, score, atLeast: stars for just finishing}
    * @returns summary for the results screen
    */
-  finish({ event: e, results: r, car, score = 0 }) {
+  finish({ event: e, results: r, car, score = 0, atLeast = 0 }) {
     const { career, records, player, achievements: A, daily } = this;
     const before = { level: player.level, progress: player.levelProgress };
-    const stars = starsFor(e, { ...r, car });
+    const stars = Math.max(r.eliminated ? 0 : atLeast, starsFor(e, { ...r, car }));
     const rivals = RIVAL_MODES.includes(e.mode);
     const won = !r.eliminated && (rivals ? r.place === 1 : stars === 3);
     const ladder = EVENT_BY_ID[e.id] || WORLD_EVENT_BY_ID[e.id];

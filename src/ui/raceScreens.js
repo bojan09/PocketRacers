@@ -3,7 +3,7 @@
 
 import { icon, el } from './icons.js';
 import { carStamps } from './carStamps.js';
-import { $, carName, carPic, credits, lookName, lookPic, MEDALS, setArt, stars } from './parts.js';
+import { $, carName, carPic, confetti, credits, lookName, lookPic, MEDALS, setArt, stars } from './parts.js';
 import { formatTime } from './hud.js';
 import { MODES } from '../data/modes.js';
 import { TRACK_BY_ID } from '../data/tracks/index.js';
@@ -55,7 +55,7 @@ export class ResultsScreen {
     }
     list.classList.toggle('medals', byMedal);
     this.podium(r, byMedal, avatar);
-    this.confetti(s.won ? 60 : !byMedal && !r.eliminated && r.place <= 3 ? 30 : 0);
+    confetti($('results-confetti'), s.won ? 60 : !byMedal && !r.eliminated && r.place <= 3 ? 30 : 0);
 
     // What it paid, line by line, then the total.
     $('results-points').replaceChildren(
@@ -101,16 +101,6 @@ export class ResultsScreen {
     }
   }
 
-  /** Paper confetti falling over the results. */
-  confetti(n) {
-    const colours = ['#ff4557', '#ffcc29', '#46d68c', '#45c4ff', '#f2f5fa'];
-    $('results-confetti').replaceChildren(
-      ...Array.from({ length: n }, (_, i) =>
-        el('i', { style: { left: `${Math.random() * 100}%`, background: colours[i % colours.length], 'animation-delay': `${Math.random() * 1.6}s`, 'animation-duration': `${2.4 + Math.random() * 1.6}s`, '--spin': `${Math.random() > 0.5 ? '' : '-'}${360 + Math.floor(Math.random() * 540)}deg` } }),
-      ),
-    );
-  }
-
   close() {
     this.root.hidden = true;
     $('results-confetti').textContent = '';
@@ -120,9 +110,13 @@ export class ResultsScreen {
 
 /** Level-ups and vehicles won, shown one after another. */
 export class RewardScreen {
-  /** @param o.onGold  (id) => paint this vehicle gold */
-  constructor({ sound, onGold }) {
-    Object.assign(this, { sound, onGold });
+  /**
+   * @param o.onGold  (id) => paint this vehicle gold
+   * @param o.onShow  (kind) => a prize is on the screen: 'world', 'look', 'gold', 'vehicle'...
+   */
+  constructor({ sound, onGold, onShow }) {
+    Object.assign(this, { sound, onGold, onShow });
+    this.kid = false; // pictures only: a level means nothing without its number
     this.root = $('screen-reward');
     this.queue = [];
     $('reward-ok').addEventListener('click', () => {
@@ -137,6 +131,7 @@ export class RewardScreen {
     const levels = items.filter((i) => i.kind === 'level');
     this.queue = items.filter((i) => i.kind !== 'level');
     if (levels.length) this.queue.unshift({ kind: 'level', level: levels[levels.length - 1].level, credits: levels.reduce((n, l) => n + l.credits, 0), tracks: levels.flatMap((l) => l.tracks) });
+    if (this.kid) this.queue = this.queue.filter((i) => i.kind !== 'level' || i.tracks.some((t) => t.layout === 0));
     this.done = done;
     this.next();
   }
@@ -151,6 +146,7 @@ export class RewardScreen {
       return;
     }
     this.sound('reward');
+    this.onShow(item.kind === 'level' && item.tracks.some((t) => t.layout === 0) ? 'world' : item.kind);
     const pic = $('reward-pic');
     const list = $('reward-list');
     pic.removeAttribute('style');

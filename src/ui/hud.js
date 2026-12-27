@@ -40,6 +40,7 @@ export class Hud {
       goalMarks: document.getElementById('goal-marks'),
     };
     this.el.nitroLabel = this.el.nitro.querySelector('span');
+    this.kid = false; // pictures only: popups without one stay away
     this.last = {};
     this.toastTimer = 0;
     this.fpsFrames = 0;
@@ -81,7 +82,7 @@ export class Hud {
   /** One of them filled a little further (what Campaign.drove returned). */
   stamp(b, ic) {
     fillStamp(this.el.car, b);
-    if (b.gold) this.popup('', '', 'stamped', `${icon('crown')} GOLD`);
+    if (b.gold) this.popup('', '', 'stamped', `${icon('crown')}<span class="word"> GOLD</span>`);
     else if (b.done) this.popup('', '', 'stamped', `${icon(ic)}${icon('check')}`);
   }
 
@@ -157,13 +158,14 @@ export class Hud {
 
   /** @param cls 'big' or 'takedown'  @param html markup instead of text */
   popup(text, extra = '', cls = '', html = '') {
+    if (this.kid && !html) return;
     const box = this.el.popups;
     while (box.children.length >= 3) box.firstChild.remove();
     const el = document.createElement('div');
     el.className = `popup ${cls}`;
     if (html) el.innerHTML = html;
     else el.textContent = text;
-    if (extra) {
+    if (extra && !this.kid) {
       const small = document.createElement('small');
       small.textContent = extra;
       el.append(small);
@@ -205,7 +207,7 @@ export class Hud {
       case 'super':
         return this.popup('SUPER NITRO', '', 'big');
       case 'goal':
-        return this.popup(`${MEDAL[3 - e.medal].toUpperCase()}`, '', 'big', `${icon('medal')} ${MEDAL[3 - e.medal].toUpperCase()}`);
+        return this.popup(`${MEDAL[3 - e.medal].toUpperCase()}`, '', 'big', `${icon('medal')}<span class="word"> ${MEDAL[3 - e.medal].toUpperCase()}</span>`);
       case 'checkpoint':
         return this.popup('CHECKPOINT', `+${e.add.toFixed(1)} s`);
       case 'shield':

@@ -1,0 +1,468 @@
+/* Screens for children who can't read yet: big pictures, no words.
+   `body.kid` is set while a Little Driver plays with picture screens on. */
+
+/* --- shared ------------------------------------------------------------- */
+
+.kid-ico,
+.kid-art,
+.kid-btn .car-pic {
+  display: grid;
+  place-items: center;
+}
+.screen .kid-btn {
+  --d: min(23vh, 14vw, 128px);
+  position: relative;
+  width: var(--d);
+  height: var(--d);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--c) 72%, #fff), var(--c) 70%);
+  border: 4px solid #fff;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s var(--ease);
+}
+.screen .kid-btn:active,
+.screen .kid-play:active {
+  transform: scale(0.92);
+}
+.kid-btn .car-pic {
+  width: 104%;
+}
+.kid-btn .kid-ico {
+  font-size: calc(var(--d) * 0.42);
+  color: #fff;
+}
+.kid-btn .kid-art {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: center / cover;
+}
+.kid-btn .car-pic.back,
+.kid-btn .car-pic.front {
+  position: absolute;
+  width: 74%;
+}
+.kid-btn .car-pic.back {
+  left: 4%;
+  top: 18%;
+}
+.kid-btn .car-pic.front {
+  right: 2%;
+  bottom: 15%;
+}
+.screen .kid-play {
+  --p: min(44vh, 30vw, 250px);
+  position: relative;
+  width: var(--p);
+  height: var(--p);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: calc(var(--p) * 0.42);
+  color: #fff;
+  background: radial-gradient(circle at 50% 25%, #5fe39b, #17a55b 72%);
+  border: 7px solid #fff;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.35);
+}
+.kid-play .ico {
+  transform: translateX(6%);
+}
+/* A ring runs outward: the button itself stays still under a small finger. */
+.kid-play::after,
+.kid .reward .btn-main::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border: 7px solid #fff;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: kid-ring 1.8s ease-out infinite;
+}
+@keyframes kid-ring {
+  from {
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+.screen .kid-small {
+  width: min(17vh, 74px);
+  height: min(17vh, 74px);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: min(7vh, 30px);
+  color: #fff;
+  background: rgba(11, 14, 20, 0.6);
+  border: 3px solid rgba(255, 255, 255, 0.85);
+}
+
+/* --- home --------------------------------------------------------------- */
+
+.screen-kid {
+  display: grid;
+  grid-template: auto 1fr auto / 1fr auto;
+  padding: calc(var(--safe-t) + 12px) max(20px, var(--safe-r)) calc(var(--safe-b) + 14px) max(20px, var(--safe-l));
+}
+.screen .kid-who {
+  width: min(20vh, 84px);
+  height: min(20vh, 84px);
+  font-size: min(12vh, 50px);
+  text-align: center;
+  background: rgba(11, 14, 20, 0.6);
+  box-shadow: inset 0 0 0 4px var(--c);
+}
+.screen-kid > .g-btn {
+  grid-area: 1 / 2;
+  justify-self: end;
+}
+.screen-kid .kid-play {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  justify-self: end;
+  margin: 40px 5vw 0 0;
+}
+.kid-nav {
+  grid-area: 3 / 1 / 4 / 3;
+  display: flex;
+  justify-content: center;
+  gap: min(4vw, 34px);
+}
+
+/* --- results ------------------------------------------------------------ */
+
+.screen-kidresults {
+  gap: min(3vh, 16px);
+  background: rgba(7, 9, 14, 0.72);
+}
+.kid-hero {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+.kid-hero .car-pic {
+  width: min(58vh, 340px);
+}
+.kid-hero .avatar {
+  position: absolute;
+  z-index: 1;
+  left: -13%;
+  top: 0;
+  width: min(23vh, 104px);
+  height: min(23vh, 104px);
+  font-size: min(14vh, 62px);
+  animation: kid-hop 0.7s ease-in-out infinite alternate;
+}
+@keyframes kid-hop {
+  to {
+    transform: translateY(-14%) rotate(6deg);
+  }
+}
+.kid-stars {
+  display: flex;
+  gap: min(3vw, 20px);
+  font-size: min(15vh, 74px);
+  line-height: 0;
+  color: rgba(255, 255, 255, 0.2);
+}
+.kid-stars .on {
+  color: var(--gold);
+  animation: kid-star 0.5s var(--ease) backwards;
+  animation-delay: calc(0.12s + var(--i) * 0.38s);
+}
+@keyframes kid-star {
+  from {
+    transform: scale(0) rotate(-120deg);
+  }
+}
+.kid-stamps {
+  --stamp: min(13vh, 56px);
+  min-height: var(--stamp);
+}
+.screen.screen-kidresults .kid-play {
+  --p: min(38vh, 24vw, 210px);
+  position: absolute;
+  right: max(4vw, var(--safe-r));
+  top: 50%;
+  margin-top: calc(var(--p) / -2);
+}
+.screen-kidresults .kid-small {
+  position: absolute;
+  left: max(4vw, var(--safe-l));
+  bottom: calc(var(--safe-b) + 5vh);
+}
+
+/* --- while driving ------------------------------------------------------ */
+
+.kid .hud-pos,
+.kid .hud-times,
+.kid .speedo,
+.kid .toast,
+.kid .goal-line b,
+.kid .goal-line small,
+.kid .goal-left,
+.kid #hud-far,
+.kid .road-arrow span,
+.kid .badge-pops,
+.kid .word,
+.kid .ctl-nitro span {
+  display: none;
+}
+.kid #hud-car {
+  --stamp: min(13vh, 52px);
+}
+.kid .hud .g-btn {
+  width: 58px;
+  height: 58px;
+  font-size: 23px;
+  border-radius: 50%;
+}
+.kid .popup {
+  font-size: 52px;
+}
+.kid .ctl-nitro svg {
+  width: calc(var(--u) * 0.56);
+  height: calc(var(--u) * 0.56);
+}
+.kid .ctl-brake {
+  position: relative;
+  font-size: 0;
+}
+.kid .ctl-brake::after {
+  content: '';
+  position: absolute;
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 16%;
+  background: #fff;
+}
+.kid .goal-marks {
+  font-size: 0;
+}
+.kid .goal-marks .ico {
+  font-size: 22px;
+}
+.kid .countdown {
+  font-size: min(46vh, 220px);
+}
+
+/* --- pause, loading, prizes: the same screens without their words ------- */
+
+.kid .pause h2,
+.kid .pause .btn-main span,
+.kid .pause .btn-line span,
+.kid .loading-info small,
+.kid .loading-info h2,
+.kid .loading-info p,
+.kid .screen-reward small,
+.kid .screen-reward h2,
+.kid .screen-reward ul,
+.kid .screen-reward .btn-main span,
+.kid #screen-maps h2,
+.kid #screen-maps .map-card b,
+.kid #screen-maps .map-card small,
+.kid #profiles-title {
+  display: none;
+}
+.kid .pause {
+  width: auto;
+  grid-template-columns: repeat(3, auto);
+  align-items: center;
+  gap: 26px;
+}
+.kid .pause .btn-main,
+.kid .pause .btn-line {
+  width: min(27vh, 118px);
+  height: min(27vh, 118px);
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: min(10vh, 44px);
+  color: #fff;
+  background: rgba(11, 14, 20, 0.7);
+  border: 4px solid #fff;
+  clip-path: none;
+}
+.kid .pause .btn-main {
+  width: min(38vh, 168px);
+  height: min(38vh, 168px);
+  font-size: min(16vh, 70px);
+  background: #17a55b;
+  border-width: 6px;
+}
+.kid .pause .btn-main .ico,
+.kid .pause .btn-line .ico,
+.kid .reward .btn-main .ico {
+  display: block;
+  font-size: 1em;
+}
+.kid .pause .pause-sound {
+  grid-column: 1 / -1;
+}
+.kid .reward {
+  gap: 26px;
+}
+.kid .reward .btn-main {
+  width: min(27vh, 120px);
+  height: min(27vh, 120px);
+  min-width: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: min(12vh, 52px);
+  color: #fff;
+  background: #17a55b;
+  border: 5px solid #fff;
+  position: relative;
+  clip-path: none;
+}
+.kid .reward .btn-main[hidden] {
+  display: none;
+}
+.reward .btn-main .ico {
+  display: none;
+}
+.kid .reward-pic.vehicle .car-pic {
+  width: min(62vh, 380px);
+}
+.kid .reward-pic.art {
+  width: min(74vw, 560px);
+  height: 46vh;
+}
+.loading-car {
+  display: none;
+}
+.kid .loading-car {
+  display: block;
+  width: min(44vh, 240px);
+  animation: kid-drive 0.5s ease-in-out infinite alternate;
+}
+@keyframes kid-drive {
+  to {
+    transform: translateY(-5%) rotate(-1.5deg);
+  }
+}
+.kid .page-top .g-btn {
+  width: 58px;
+  height: 58px;
+  font-size: 23px;
+  border-radius: 50%;
+}
+
+/* --- garage ------------------------------------------------------------- */
+
+.kid .garage-title b,
+.kid .garage-title small,
+.kid .garage-title p,
+.kid .car-stamp small,
+.kid .garage-stats,
+.kid .garage-search,
+.kid .garage-panel .chips,
+.kid .garage-row,
+.kid .garage-panel .bank,
+.kid .garage-panel .tabs span,
+.kid .garage-panel .tabs [data-tab='lights'],
+.kid .garage-panel .tabs [data-tab='tune'],
+.kid .screen-garage .dice span,
+.kid .garage-action span,
+.kid .garage-action b,
+.kid #garage-fav,
+.kid #garage-reset,
+.kid #garage-undo,
+.kid .car-card > b,
+.kid .car-card .tag,
+.kid .car-card .fav,
+.kid .screen-garage h3,
+.kid .screen-garage .pics small,
+.kid .screen-garage .choices,
+.kid .screen-garage .seg,
+.kid .screen-garage .stepper,
+.kid .screen-garage .swatches .picker,
+.kid .screen-garage .to-win {
+  display: none;
+}
+.kid .garage-panel .tabs button {
+  min-height: 54px;
+  font-size: 23px;
+}
+.kid .screen-garage .car-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding-top: 10px;
+}
+.kid .screen-garage .car-card {
+  padding: 12px 6px;
+  border-radius: 16px;
+}
+.kid .screen-garage .swatches {
+  gap: 13px;
+  padding: 12px 6px;
+}
+.kid .screen-garage .swatches button {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+.kid .screen-garage .pics {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-top: 8px;
+}
+.kid .screen-garage .g-btn {
+  width: 58px;
+  height: 58px;
+  font-size: 23px;
+  border-radius: 50%;
+}
+.kid .screen-garage .dice {
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  border-radius: 20px;
+}
+.kid .screen-garage .dice .ico {
+  font-size: 1.1em;
+}
+.kid .screen-garage .pic.blank {
+  color: #fff;
+}
+.kid .screen-garage .garage-action {
+  min-height: 66px;
+  font-size: 34px;
+  border-radius: 18px;
+  clip-path: none;
+  color: #fff;
+  background: #17a55b;
+}
+.kid .screen-garage .garage-action.unlock {
+  background: #d62f7f;
+}
+.kid .car-card.locked .car-pic {
+  filter: brightness(0) invert(0.55);
+}
+.kid .car-card .gift {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 30px;
+  line-height: 0;
+  color: #ff7ab8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kid-play::after,
+  .kid-hero .avatar {
+    animation: none;
+  }
+}

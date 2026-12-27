@@ -1,7 +1,7 @@
 // Shown while a world is built and its scenery is fetched: a picture of the
 // place, its name and something worth knowing.
 
-import { $, setArt } from './parts.js';
+import { $, carPic, setArt } from './parts.js';
 
 const MIN_MS = 450; // never just a flash
 const MAX_MS = 9000; // scenery can still arrive while driving
@@ -23,12 +23,14 @@ export class LoadingScreen {
   constructor() {
     this.root = $('screen-loading');
     this.shown = 0;
+    this.car = ''; // the vehicle in the picture for small children
     this.tip = Math.floor(Math.random() * TIPS.length);
   }
 
   /** Resolves once the screen is really visible, so heavy work can start. */
   async show({ id, title, kicker = '', tip }) {
     setArt($('loading-art'), id);
+    $('loading-car').replaceChildren(carPic(this.car));
     $('loading-title').textContent = title;
     $('loading-kicker').textContent = kicker;
     $('loading-tip').textContent = tip || TIPS[this.tip++ % TIPS.length];

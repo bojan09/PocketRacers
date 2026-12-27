@@ -38,6 +38,9 @@ import { Daily } from './core/daily.js';
 import { Ghosts } from './core/ghosts.js';
 import { Campaign, quickEvent } from './core/campaign.js';
 import { ResultsScreen, RewardScreen } from './ui/raceScreens.js';
+import { KidHome, KidResults } from './ui/kidScreens.js';
+import { CHAT, NOW, wordFor } from './audio/voice.js';
+import { narrate } from './audio/narrator.js';
 import { WorldsScreen, EventsScreen, CLASSIC } from './ui/worldsScreen.js';
 import { TodayScreen } from './ui/todayScreen.js';
 import { Achievements } from './core/achievements.js';
@@ -202,7 +205,8 @@ function applySettings() {
   syncAutoLabel();
   renderer.reduceEffects = settings.reduceEffects;
   const fx = settings.soundOn ? 1 : 0;
-  audio.setMix({ all: settings.volume, music: settings.musicOn ? settings.musicVolume : 0, engine: settings.engineVolume * fx, effects: settings.effectsVolume * fx });
+  audio.setMix({ all: settings.volume, music: settings.musicOn ? settings.musicVolume : 0, engine: settings.engineVolume * fx, effects: settings.effectsVolume * fx, voice: settings.voiceVolume * fx });
+  applyPlayer();
   $('pause-music').setAttribute('aria-pressed', String(settings.musicOn));
   $('pause-sound').setAttribute('aria-pressed', String(settings.soundOn));
   controlsEl.dataset.scheme = settings.controlScheme;
@@ -215,6 +219,18 @@ function applySettings() {
   syncSettingsForm();
   saveSettings(settings, vault);
   requestAnimationFrame(() => input.touch.measure());
+}
+
+let kid = false;
+/** What depends on who is playing: driving help, picture screens, the voice. */
+function applyPlayer() {
+  const little = profiles.littleDriver();
+  session.assist = little;
+  if (free) free.assist = little;
+  kid = little && settings.pictures && profiles.list.length > 0;
+  document.body.classList.toggle('kid', kid);
+  hud.kid = garageScreen.kid = rewardScreen.kid = kid;
+  audio.voice.on = little && settings.soundOn && settings.voiceVolume > 0;
 }
 
 function syncSettingsForm() {
@@ -308,6 +324,7 @@ function clearScreens() {
   blackbox.hold();
   for (const s of Object.values(menus)) s.close();
   resultsScreen.close();
+  kidResults.close();
   rewardScreen.close();
   $('screen-pause').hidden = true;
   $('hud').hidden = true;
@@ -398,7 +415,7 @@ function leaveRun() {
   if (race) {
     if (race instanceof Lesson) {
       lessonCard.hide();
-      session.assist = profiles.littleDriver();
+      applyPlayer();
       syncFinds();
     }
     race = null;
@@ -455,16 +472,20 @@ function useVehicle(id, reset = true) {
   free?.setCar(car);
   renderer.setVehicle(car);
   audio.setEngine(car.engine, car.id);
+  loadingScreen.car = id;
   controlsEl.style.setProperty('--nitro', carColour());
 }
 
 const loadingScreen = new LoadingScreen();
+/** What the voice says about a prize. */
+const PRIZE_LINES = { world: 'world', look: 'look', gold: 'gold', vehicle: 'newcar' };
 const rewardScreen = new RewardScreen({
   sound,
   onGold: (id) => {
     garage.setLook(id, { finish: 'gold' });
     if (car.id === id) useVehicle(id, false);
   },
+  onShow: (kind) => PRIZE_LINES[kind] && audio.voice.say(PRIZE_LINES[kind]),
 });
 
 let garageFrom = 'title';
@@ -476,6 +497,7 @@ const garageScreen = new GarageScreen({
   click,
   sound,
   onPreview: (id) => renderer.setVehicle(makeVehicle(id, garage.custom(id), garage.upgrades(id))),
+  onLook: (v) => audio.voice.speak(wordFor(v), NOW),
   onUnlock: () => {
     hud.toast('Unlocked');
     campaign.prizes();
@@ -492,6 +514,7 @@ const garageScreen = new GarageScreen({
 function openGarage() {
   garageFrom = mode === 'worlds' ? 'worlds' : 'title';
   go('garage');
+  audio.voice.say('cars');
 }
 function closeGarage() {
   if (garageFrom === 'worlds') {
@@ -637,7 +660,8 @@ function showResults() {
   const e = raceEvent;
   const score = session.fun.score;
   if (ghostRun && !r.eliminated) ghosts.offer(e.track, e.laps, { car: car.id, time: r.time, data: ghostRun.rec.data });
-  const s = campaign.finish({ event: e, results: r, car, score });
+  // With picture screens every finish earns a star, so there is always a next race.
+  const s = campaign.finish({ event: e, results: r, car, score, atLeast: kid ? 1 : 0 });
   clearScreens();
   badgesScreen.inline = $('results-badges');
   mode = 'results';
@@ -647,18 +671,23 @@ function showResults() {
   next = null;
   if (s.cup) next = s.cup.last ? null : { label: `Round ${s.cup.round + 2}`, event: cupEvent(s.cup.cup, s.cup.round + 1) };
   else if (e.season) {
-    const on = seasonAt(daily.now());
-    const up = on?.key === e.season && seasonEvents(on).find((x) => x.slug !== e.slug && !player.season[`${on.key}:${x.slug}`] && !tooHard(x));
+    const up = seasonAt(daily.now())?.key === e.season && nextInSeason(e.slug);
     if (up) next = { label: 'Next', event: up };
   } else if (!e.quick && !e.day) {
-    const up = (e.world && campaign.nextInWorld(e.world, e)) || nextEvent();
+    const up = (e.world && campaign.nextInWorld(e.world, e, tooHard)) || nextEvent();
     if (up !== e) next = { label: 'Next', event: up };
+  }
+  const owned = garage.owns(car.id);
+  if (kid) {
+    kidResults.show({ profile: profiles.current, stars: s.stars, car: { id: car.id, stamps: owned && stampsOf(player.stamps, car.id), gold: owned && garage.custom(car.id).finish === 'gold' } });
+    audio.voice.say(s.won ? 'win' : 'done');
+    return;
   }
   resultsScreen.show(s, {
     avatar: AVATARS[profiles.current]?.icon,
     medals: r.challenge ? r.goals : e.mode === 'timetrial' ? medalTimes(e, car) : null,
     next: next?.label,
-    car: garage.owns(car.id) ? { id: car.id, stamps: stampsOf(player.stamps, car.id), gold: garage.custom(car.id).finish === 'gold' } : null,
+    car: owned ? { id: car.id, stamps: stampsOf(player.stamps, car.id), gold: garage.custom(car.id).finish === 'gold' } : null,
   });
 }
 let next = null;
@@ -671,8 +700,10 @@ function keepSaves() {
   navigator.storage?.persist?.().then((kept) => (backupPanel.kept = kept)).catch(() => {});
 }
 
-/** Little Drivers aren't sent to knockout races. */
-const tooHard = (e) => profiles.littleDriver() && e.mode === 'elimination';
+/** Fun without reading a rule or watching a clock. */
+const KID_MODES = ['race', 'rival', 'smash', 'stunt'];
+/** Little Drivers aren't sent to knockout races, nor to rules they can't read. */
+const tooHard = (e) => (kid ? !KID_MODES.includes(e.mode) : profiles.littleDriver() && e.mode === 'elimination');
 /** What Play starts. */
 const nextEvent = () => campaign.nextEvent(tooHard);
 
@@ -689,6 +720,14 @@ const resultsScreen = new ResultsScreen({
   onLeave: () => leaveToOrigin(),
 });
 resultsScreen.onClose = () => (badgesScreen.inline = null);
+const kidResults = new KidResults({
+  sound,
+  onNext: () => {
+    const e = next?.event || raceEvent;
+    showRewards(() => startEvent(e));
+  },
+  onLeave: () => leaveToOrigin(),
+});
 
 /** Drive a track with no rules. */
 async function startRoam(id) {
@@ -856,7 +895,7 @@ const grownupScreen = new GrownupScreen({
   sound,
   onLittleDriver: (id, on) => {
     profiles.setLittleDriver(id, on);
-    session.assist = profiles.littleDriver();
+    applyPlayer();
   },
   onRemove: (id) => {
     const wasCurrent = id === profiles.current;
@@ -876,8 +915,52 @@ function openSettings() {
   backupPanel.refresh();
 }
 
+/** What a button on the home screens does. */
+const opener = (fn, lock = false) => () => {
+  audio.unlock();
+  sound('open');
+  if (lock) lockLandscape();
+  fn();
+};
+const askGrownup = () => {
+  audio.unlock();
+  click();
+  gate.ask((ok) => {
+    if (ok) openSettings();
+  });
+};
+/** The next event of the season going on, or null. */
+function nextInSeason(after = '') {
+  const on = seasonAt(daily.now());
+  const list = on ? seasonEvents(on).filter((x) => !tooHard(x)) : [];
+  const won = (x) => player.season[`${on.key}:${x.slug}`] || 0;
+  return list.find((x) => x.slug !== after && !won(x)) || (after ? null : list.sort((a, b) => won(a) - won(b))[0]) || null;
+}
+const kidHome = new KidHome({
+  onNudge: () => audio.voice.say('play', CHAT),
+  go: {
+    play: opener(() => {
+      audio.voice.say('play');
+      startEvent(nextEvent());
+    }, true),
+    who: opener(() => go('profiles', 'pick')),
+    grownup: askGrownup,
+    season: opener(() => startEvent(nextInSeason()), true),
+    explore: opener(() => {
+      go('maps');
+      audio.voice.say('explore');
+    }, true),
+    cars: opener(openGarage),
+  },
+});
+
 const titleScreen = {
   open() {
+    if (kid) {
+      const on = nextInSeason() && seasonAt(daily.now());
+      kidHome.open({ profile: profiles.current, car: garage.selected, season: on?.season });
+      return;
+    }
     $('screen-title').hidden = false;
     // Nobody has played here yet: one button, straight onto the road.
     const isNew = !profiles.list.length;
@@ -905,7 +988,10 @@ const titleScreen = {
       dayOpen: daily.eventDone < dayKey(),
     });
   },
-  close: () => ($('screen-title').hidden = true),
+  close() {
+    $('screen-title').hidden = true;
+    kidHome.close();
+  },
 };
 const menus = {
   title: titleScreen,
@@ -960,12 +1046,11 @@ function rebindPlayer() {
   useVehicle(garage.selected);
   syncGarageStats();
   syncFinds();
-  session.assist = profiles.littleDriver();
+  applyPlayer();
   if (worlds.island) {
     explore.count = explore.countLand();
     if (world === worlds.island.world) openHud.minimap.refog();
   }
-  if (free) free.assist = profiles.littleDriver();
 }
 
 /** @param gift  a vehicle won just before this player was added */
@@ -976,6 +1061,7 @@ function usePlayer(id, gift = null) {
   firstCar = null;
   if (gift) giveFirstCar(gift);
   toTitle();
+  audio.voice.say('hello');
 }
 
 // -------------------------------------------------------- gameplay events
@@ -1051,6 +1137,7 @@ function stampEvent(e) {
   const b = campaign.drove(car.id, kind);
   if (!b) return;
   hud.stamp(b, GOALS[kind].icon);
+  if (b.done) audio.voice.say('stamp');
   if (b.done) audio.ui(b.gold ? 'reward' : 'badge');
 }
 /** Nothing counts toward trophies in the first drive. */
@@ -1086,12 +1173,6 @@ function lockLandscape() {
 }
 
 const on = (id, fn) => $(id).addEventListener('click', fn);
-const opener = (fn, lock = false) => () => {
-  audio.unlock();
-  sound('open');
-  if (lock) lockLandscape();
-  fn();
-};
 // Play goes straight into the next race: no list to read.
 on('btn-races', opener(() => (profiles.list.length ? startEvent(nextEvent()) : startLesson()), true));
 on('btn-lesson', opener(startLesson, true));
@@ -1104,13 +1185,7 @@ on('btn-drive', opener(() => go('maps'), true));
 on('btn-today', opener(() => go('today', 'daily'), true));
 on('btn-badges', opener(() => go('badges')));
 on('btn-profile', opener(() => go('profiles', 'pick')));
-on('btn-grownup', () => {
-  audio.unlock();
-  click();
-  gate.ask((ok) => {
-    if (ok) openSettings();
-  });
-});
+on('btn-grownup', askGrownup);
 
 on('btn-pause', pause);
 on('btn-resume', resume);
@@ -1285,7 +1360,7 @@ const loop = new GameLoop({
       skip = !skip;
       if (skip) return;
       titleYaw += realDt * 2 * 0.25;
-      renderer.renderGarage(realDt * 2, titleYaw, { shiftX: 0.36, shiftY: 0.02 });
+      renderer.renderGarage(realDt * 2, titleYaw, kid && mode === 'title' ? { shiftX: -0.24, shiftY: 0.2 } : { shiftX: 0.36, shiftY: 0.02 });
       return;
     }
     // Full-screen menus cover the picture: nothing to draw.
@@ -1311,6 +1386,7 @@ const loop = new GameLoop({
       if (worldMode) renderer.worldEvent(e, free);
       else renderer.onEvent(e, session);
       audio.onEvent(e);
+      narrate(audio.voice, e);
       hud.onEvent(e);
       vibrate(e);
     }
@@ -1358,7 +1434,6 @@ applySettings();
 useVehicle(garage.selected);
 syncGarageStats();
 syncFinds();
-session.assist = profiles.littleDriver();
 daily.roll(player.level);
 campaign.prizes(); // anything won by an older save
 // Shared device: ask who is playing. Nobody yet: the home screen welcomes them.

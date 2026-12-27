@@ -8,6 +8,7 @@ import { Gearbox, EngineSampler, ENGINE_PROFILES } from './engine.js';
 import { voiceVariant } from './engineSynth.js';
 import { Music } from './music.js';
 import { Ambience } from './ambience.js';
+import { Voice } from './voice.js';
 import { WORLD_BY_ID } from '../data/worlds/index.js';
 
 /** Horns by vehicle family: two notes, or a tune. */
@@ -30,12 +31,13 @@ const CLASSIC_PLACES = { 'desert-canyon': 'wind', 'snowy-peaks': 'mountain', 'ni
 export class GameAudio {
   constructor() {
     this.ctx = null;
-    this.mix = { all: 0.7, music: 0.6, engine: 0.8, effects: 0.9 };
+    this.mix = { all: 0.7, music: 0.6, engine: 0.8, effects: 0.9, voice: 1 };
     this.duck = MENU_MUSIC;
     this.song = 'menu';
     this.place = null;
     this.ready = false;
     this.engineId = 'flat6';
+    this.voice = new Voice(this);
   }
 
   /** Switch the engine sound (vehicle change). */
@@ -88,7 +90,7 @@ export class GameAudio {
     limit.connect(ac.destination);
     this.out = ac.createGain();
     this.out.connect(limit);
-    for (const k of ['musicBus', 'engineBus', 'master']) {
+    for (const k of ['musicBus', 'engineBus', 'master', 'voiceBus']) {
       this[k] = ac.createGain();
       this[k].connect(this.out);
     }
@@ -203,20 +205,29 @@ export class GameAudio {
     return g;
   }
 
-  /** Volumes from 0 to 1: { all, music, engine, effects }. */
+  /** Everything else steps back while the voice speaks. */
+  hush(on) {
+    if (this.hushed === on) return;
+    this.hushed = on;
+    if (this.ctx) this.applyMix(on ? 0.05 : 0.25);
+  }
+
+  /** Volumes from 0 to 1: { all, music, engine, effects, voice }. */
   setMix(mix) {
     this.mix = mix;
     if (this.ctx) this.applyMix(0.05);
   }
 
   applyMix(ease) {
-    const { all, music, engine, effects } = this.mix;
+    const { all, music, engine, effects, voice } = this.mix;
+    const back = this.hushed ? 0.4 : 1;
     const set = (node, v) => (ease ? node.gain.setTargetAtTime(v, this.ctx.currentTime, ease) : (node.gain.value = v));
     set(this.out, all);
     // Levels chosen so the engine sits over the music at the defaults.
-    set(this.musicBus, music * this.duck * 0.9);
-    set(this.engineBus, engine * 1.25);
-    set(this.master, effects * 1.1);
+    set(this.musicBus, music * this.duck * 0.9 * back);
+    set(this.engineBus, engine * 1.25 * back);
+    set(this.master, effects * 1.1 * (0.5 + 0.5 * back));
+    set(this.voiceBus, voice * 2.4);
   }
 
   /**

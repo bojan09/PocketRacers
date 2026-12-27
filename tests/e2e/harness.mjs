@@ -34,18 +34,19 @@ export async function check(name, fn) {
   console.log(results[results.length - 1]);
 }
 
-export async function open(viewport, query = '', quality = 'low', { scale = 2, seed = {} } = {}) {
+/** @param o.pictures  the picture screens small children get (on for real players) */
+export async function open(viewport, query = '', quality = 'low', { scale = 2, seed = {}, pictures = false } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, hasTouch: true, isMobile: true });
   // Headless Chromium rasterises WebGL in software, so functional checks run
   // on the Low preset to stay fast; rendering cost is measured separately.
-  await context.addInitScript(([q, seed]) => {
+  await context.addInitScript(([q, seed, pictures]) => {
     if (localStorage.length || sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: q } }));
+    localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: q, pictures } }));
     // One player (🦊), so the game opens on the home screen.
     localStorage.setItem('pocketracers.profiles', JSON.stringify({ v: 1, list: ['fox'], current: 'fox' }));
     for (const [k, v] of Object.entries(seed)) localStorage.setItem(`pocketracers.${k}@fox`, JSON.stringify({ v: 1, ...v }));
-  }, [quality, seed]);
+  }, [quality, seed, pictures]);
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

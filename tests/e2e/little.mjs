@@ -1,0 +1,184 @@
+// End-to-end tests of what small children get: picture screens and the voice.
+// Unlike the other files these play with the settings a new player has.
+//
+//   node tests/e2e/little.mjs [screenshotDir]     (E2E=kid runs only those sections)
+
+import assert from 'node:assert/strict';
+import { check, finish, open, section, shots } from './harness.mjs';
+
+const PHONE = { width: 844, height: 390 };
+const SEED = { player: { xp: 3000, feats: { lesson: 1 }, stamps: { 'zippy:star': 12 } }, progress: { points: 9000 }, garage: { owned: ['zippy', 'chomper'], selected: 'zippy' } };
+const mode = (page, m) => page.waitForFunction((m) => window.__pocketRacers.mode === m, m, { timeout: 40000 });
+const shot = async (page, name) => shots && (await page.screenshot({ path: `${shots}/little-${name}.png` }));
+
+/** Every word on the screen: visible text with at least two letters in a row. */
+const words = (page) =>
+  page.evaluate(() => {
+    const out = [];
+    const walk = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const n = walk.currentNode;
+      if (!/[a-z]{2}/i.test(n.data)) continue;
+      const e = n.parentElement;
+      const s = getComputedStyle(e);
+      if (e.closest('svg') || !e.getClientRects().length || s.visibility === 'hidden' || s.fontSize === '0px' || !e.checkVisibility({ opacityProperty: true })) continue;
+      out.push(n.data.trim());
+    }
+    return out;
+  });
+
+/** End the race being driven in `place`. */
+const cross = (page, place) =>
+  page.evaluate((place) => {
+    const G = window.__pocketRacers;
+    const who = Array.from({ length: 6 }, (_, i) => (i + 1 === place ? 'You' : `R${i}`));
+    G.race.results = { place, total: 6, time: 90, bestLap: 44, standings: who.map((name, i) => ({ name, car: '', place: i + 1, time: 90 + i, player: name === 'You', eliminated: false })) };
+    G.race.phase = 'finished';
+    G.showResults();
+  }, place);
+
+// -------------------------------------------------- picture screens + voice
+if (section('kid')) {
+  const { context, page, errors } = await open(PHONE, '', 'low', { scale: 1, seed: SEED, pictures: true });
+  const said = () => page.evaluate(() => window.__pocketRacers.audio.voice.said);
+  await check('the home screen is pictures: no word to read', async () => {
+    assert.ok(await page.isVisible('#kid-play'));
+    assert.ok(await page.isHidden('#screen-title'));
+    assert.deepEqual(await words(page), []);
+    const size = await page.$eval('#kid-play', (b) => b.getBoundingClientRect().width);
+    assert.ok(size > 150, `Play is ${size} px wide`);
+    await shot(page, 'home');
+  });
+  await check('nothing overlaps or leaves the screen, also on a small phone', async () => {
+    for (const viewport of [PHONE, { width: 667, height: 375 }, { width: 568, height: 320 }, { width: 1180, height: 820 }]) {
+      await page.setViewportSize(viewport);
+      const bad = await page.evaluate(() => {
+        const list = [...document.querySelectorAll('#screen-kid button')].map((b) => ({ id: b.id || b.dataset.kid, r: b.getBoundingClientRect() }));
+        const out = list.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map((x) => x.id);
+        list.forEach((a, i) => list.slice(i + 1).forEach((b) => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom && out.push(`${a.id}/${b.id}`)));
+        return out;
+      });
+      assert.deepEqual(bad, [], JSON.stringify(viewport));
+    }
+    await page.setViewportSize(PHONE);
+  });
+  await check('Play starts a race a small child can follow, counted down out loud', async () => {
+    await page.click('#kid-play');
+    await mode(page, 'driving');
+    assert.ok(['race', 'rival', 'smash', 'stunt'].includes(await page.evaluate(() => window.__pocketRacers.raceEvent.mode)));
+    await page.waitForFunction(() => /^(Three|Two|One|Go)!$/.test(window.__pocketRacers.audio.voice.said));
+    await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      for (let i = 0; i < 900; i++) G.loop.update(1 / 120);
+    });
+    await page.waitForTimeout(1200);
+    const left = (await words(page)).filter((w) => w !== 'GO!');
+    assert.deepEqual(left, []);
+    await shot(page, 'race');
+  });
+  await check('pause: three round buttons, no words', async () => {
+    await page.click('#btn-pause');
+    assert.deepEqual((await words(page)).filter((w) => w !== 'GO!'), []);
+    await shot(page, 'pause');
+    await page.click('#btn-resume');
+  });
+  await check('even last place gets a star, praise and one big button onward', async () => {
+    const before = await page.evaluate(() => window.__pocketRacers.raceEvent.id);
+    await cross(page, 6);
+    assert.equal(await page.$$eval('#kid-stars .on', (l) => l.length), 1);
+    assert.deepEqual(await words(page), []);
+    assert.ok(['You did it!', 'Great driving!', 'That was fun!'].includes(await said()));
+    await page.waitForTimeout(900);
+    await shot(page, 'results');
+    await page.click('#kid-next');
+    while (await page.isVisible('#reward-ok')) await page.click('#reward-ok');
+    await mode(page, 'driving');
+    assert.notEqual(await page.evaluate(() => window.__pocketRacers.raceEvent.id), before);
+  });
+  await check('winning says so; prizes are pictures; a bare level-up is skipped', async () => {
+    await cross(page, 1);
+    assert.equal(await page.$$eval('#kid-stars .on', (l) => l.length), 3);
+    await page.evaluate(() => {
+      const list = window.__pocketRacers.campaign.pending;
+      list.length = 0;
+      list.push({ kind: 'level', level: 9, credits: 10, tracks: [] }, { kind: 'vehicle', id: 'chomper' });
+    });
+    await page.click('#kid-home');
+    assert.ok(await page.isVisible('#reward-pic.vehicle'));
+    assert.deepEqual(await words(page), []);
+    await shot(page, 'prize');
+    await page.click('#reward-ok');
+    await mode(page, 'title');
+    assert.ok(await page.isHidden('#screen-reward'));
+  });
+  await check('the garage shows what can be driven, and names it', async () => {
+    await page.click('[data-kid=cars]');
+    await mode(page, 'garage');
+    assert.deepEqual(await words(page), []);
+    const cards = await page.$$eval('.car-card', (l) => l.map((c) => [c.dataset.id, !!c.querySelector('.gift')]));
+    assert.ok(cards.some(([id, gift]) => id === 'chomper' && !gift));
+    assert.ok(cards.length < 171 && cards.some(([, gift]) => gift), 'and what can be had now, as a gift');
+    await page.click('.car-card[data-id=chomper]');
+    assert.equal(await said(), 'Monster truck!');
+    await shot(page, 'garage');
+    const [gift] = cards.find(([, g]) => g);
+    await page.click(`.car-card[data-id="${gift}"]`);
+    await page.click('#garage-action');
+    assert.ok(await page.evaluate((id) => window.__pocketRacers.garage.owns(id), gift));
+    for (const tab of ['paint', 'pattern', 'wheels', 'parts']) {
+      await page.click(`#garage-tabs [data-tab=${tab}]`);
+      assert.deepEqual((await words(page)).filter((w) => !/^\d+$/.test(w)), [], tab);
+    }
+    await page.click('#garage-action');
+    await mode(page, 'title');
+    assert.equal(await page.evaluate(() => window.__pocketRacers.car.id), gift);
+  });
+  await check('exploring: places as pictures', async () => {
+    await page.click('[data-kid=explore]');
+    assert.deepEqual(await words(page), []);
+    await page.click('[data-map=island]');
+    await mode(page, 'driving');
+    assert.deepEqual(await words(page), []);
+    await page.evaluate(() => window.__pocketRacers.toTitle());
+  });
+  await check('every spoken line plays in the browser', async () => {
+    const short = await page.evaluate(async () => {
+      const { LINES } = await import('./src/data/voice.js');
+      const v = window.__pocketRacers.audio.voice;
+      const out = [];
+      for (const line of LINES) {
+        const clip = await v.clip(line);
+        if (!clip || clip.duration < 0.4 || clip.duration > 3) out.push([line, clip?.duration]);
+      }
+      return out;
+    });
+    assert.deepEqual(short, []);
+  });
+  await check('a grown-up can have the full menus back, and the voice off', async () => {
+    await page.evaluate(() => window.__pocketRacers.go('grownup'));
+    await page.click('[data-setting=pictures]');
+    await page.$eval('[data-setting=voiceVolume]', (r) => {
+      r.value = '0';
+      r.dispatchEvent(new Event('input'));
+    });
+    await page.click('#grownup-done');
+    assert.ok(await page.isVisible('#btn-worlds'));
+    assert.ok(await page.isHidden('#screen-kid'));
+    assert.equal(await page.evaluate(() => window.__pocketRacers.audio.voice.say('hello')), false);
+  });
+  await check('bigger players never get picture screens', async () => {
+    await page.evaluate(() => {
+      const G = window.__pocketRacers;
+      G.go('grownup');
+    });
+    await page.click('[data-setting=pictures]');
+    await page.click('[data-little-driver=fox]');
+    await page.click('#grownup-done');
+    assert.ok(await page.isVisible('#btn-worlds'));
+    assert.equal(await page.evaluate(() => window.__pocketRacers.audio.voice.on), false);
+  });
+  await check('no console errors (kid)', async () => assert.deepEqual(errors, []));
+  await context.close();
+}
+
+await finish();

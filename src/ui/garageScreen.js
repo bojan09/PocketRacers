@@ -49,11 +49,17 @@ const SORTS = {
   offroad: 'Off-road',
   name: 'Name',
 };
+const KID_HIDES = ['lights', 'tune'];
 const SHOWS = { all: 'All', owned: 'Owned', locked: 'Locked', fav: 'Favourites' };
 const SPIN_SPEED = 0.35; // rad/s while idle
 const START_YAW = Math.PI - 0.65; // front three-quarter view
 const HISTORY = 25;
 
+/** Could be opened right now. */
+const isGift = (v, ctx) => {
+  const u = unlockState(v, ctx);
+  return u.ok && !u.prize;
+};
 const classOf = (v) => v.family;
 const labelOf = (f) => (FAMILIES[f] || familyInfo(f)).label;
 
@@ -84,6 +90,7 @@ export class GarageScreen {
     this.yaw = START_YAW;
     this.idle = 0;
     this.drag = null;
+    this.kid = false; // pictures only, and only vehicles one can have
     this.history = [];
     this.buildStatic();
   }
@@ -192,6 +199,7 @@ export class GarageScreen {
     this.history.length = 0; // undo belongs to one vehicle
     this.root.hidden = false;
     this.onPreview(this.previewId);
+    if (this.kid && KID_HIDES.includes(this.tab)) this.tab = 'cars';
     this.openTab(this.tab);
     this.render();
     this.root.querySelector('.car-card[aria-current=true]')?.scrollIntoView({ block: 'center' });
@@ -234,6 +242,10 @@ export class GarageScreen {
   /** Vehicles in the grid after the filters, search and sorting. */
   visible() {
     const { garage, player } = this;
+    if (this.kid) {
+      const ctx = this.unlockCtx();
+      return [...VEHICLES.filter((v) => garage.owns(v.id)), ...VEHICLES.filter((v) => !garage.owns(v.id) && isGift(v, ctx))];
+    }
     let list = VEHICLES.filter(
       (v) =>
         (this.filter === 'all' || classOf(v) === this.filter) &&
@@ -268,6 +280,7 @@ export class GarageScreen {
     this.idle = 0;
     this.history.length = 0; // undo belongs to one vehicle
     this.onPreview(id);
+    this.onLook?.(this.vehicle);
     this.render();
   }
 
@@ -283,6 +296,7 @@ export class GarageScreen {
     if (u.ok && !u.prize && this.garage.unlock(id, this.progress)) {
       this.sound('buy');
       this.onUnlock?.(id);
+      if (this.kid) this.whirl = 1;
       this.render();
     } else this.nope($('garage-action'));
   }
@@ -340,6 +354,11 @@ export class GarageScreen {
       btn.setAttribute('aria-label', 'Use this car');
       return;
     }
+    if (this.kid) {
+      btn.innerHTML = icon('gift');
+      btn.setAttribute('aria-label', 'Open the gift');
+      return;
+    }
     btn.removeAttribute('aria-label');
     const u = unlockState(v, this.unlockCtx());
     btn.classList.toggle('cant', !u.ok);
@@ -377,7 +396,7 @@ export class GarageScreen {
           el('b', { text: v.name }),
           this.player.isFavourite(v.id) && el('i', { class: 'fav', html: icon('heart') }),
           isGold(this.player.stamps, v.id) && el('i', { class: 'crown', html: icon('crown') }),
-          note,
+          this.kid ? !owned && el('i', { class: 'gift', html: icon('gift') }) : note,
         ),
       );
     }

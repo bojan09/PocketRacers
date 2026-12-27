@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   musicVolume: 0.6,
   engineVolume: 0.8,
   effectsVolume: 0.9,
+  voiceVolume: 1, // spoken words for Little Drivers
   musicOn: true, // quick switches on the pause screen
   soundOn: true,
   graphics: 'auto', // 'auto' | 'low' | 'medium' | 'high'
@@ -26,6 +27,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoFails: 0, // how often that level turned out too slow while driving
   speedCheck: 0, // version of the speed check this device has done
   reduceEffects: false,
+  pictures: true, // Little Drivers get screens with pictures instead of text
   showFps: false,
   triedSchemes: [],
   backupAt: 0, // when the last backup was made (ms), 0 = never
@@ -53,7 +55,7 @@ function sanitize(raw) {
     s[key] = Array.isArray(def) ? (Array.isArray(v) ? v.filter((x) => VALID.controlScheme.includes(x)) : []) : v;
   }
   s.steerSensitivity = Math.min(1.5, Math.max(0.5, s.steerSensitivity));
-  for (const k of ['volume', 'musicVolume', 'engineVolume', 'effectsVolume']) s[k] = Math.min(1, Math.max(0, s[k]));
+  for (const k of ['volume', 'musicVolume', 'engineVolume', 'effectsVolume', 'voiceVolume']) s[k] = Math.min(1, Math.max(0, s[k]));
   s.tiltOffset = Math.min(60, Math.max(-60, s.tiltOffset));
   return s;
 }

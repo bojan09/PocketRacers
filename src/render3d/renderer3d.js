@@ -1017,6 +1017,7 @@ export class Renderer3D {
       const rair = this.racerMatrix(r.p, alpha, meshes.anchors, d.m, rf);
       if (!this.near(rf.pos, fogFar)) return;
       if (r.p.ghost > 0 && blinkOff(session.time)) return;
+      if (this.eyeInside(rf, meshes.anchors)) return;
       if (r.p.wreck > 0) this.wreckSmoke(rf, r.p, dt);
       this.carDrawCount++;
       const rs = r.p.speed * mpu;
@@ -1338,6 +1339,14 @@ export class Renderer3D {
       gl.uniform4f(U.uWind, w[0], w[1], w[2], this.time);
     }
     this.applyFog(prog);
+  }
+
+  /** Would this car fill the picture from inside? (A tall one behind on the grid.) */
+  eyeInside(frame, anchors) {
+    const { pos, T, R } = frame;
+    const x = this.eye[0] - pos[0];
+    const z = this.eye[2] - pos[2];
+    return this.eye[1] - pos[1] < anchors.height + 0.4 && Math.abs(x * T[0] + z * T[2]) < anchors.length / 2 + 0.5 && Math.abs(x * R[0] + z * R[2]) < anchors.halfWidth + 0.4;
   }
 
   /**

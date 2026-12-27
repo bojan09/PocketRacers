@@ -92,5 +92,15 @@ export function seg(items, value, onPick, cls = 'seg') {
   );
 }
 
+/** Paper confetti falling over a screen. */
+export function confetti(box, n) {
+  const colours = ['#ff4557', '#ffcc29', '#46d68c', '#45c4ff', '#f2f5fa'];
+  box.replaceChildren(
+    ...Array.from({ length: n }, (_, i) =>
+      el('i', { style: { left: `${Math.random() * 100}%`, background: colours[i % colours.length], 'animation-delay': `${Math.random() * 1.6}s`, 'animation-duration': `${2.4 + Math.random() * 1.6}s`, '--spin': `${Math.random() > 0.5 ? '' : '-'}${360 + Math.floor(Math.random() * 540)}deg` } }),
+    ),
+  );
+}
+
 export const carName = (id) => VEHICLE_BY_ID[id].name;
 export const bar = (k, cls = '') => el('i', { class: `bar ${cls}` }, el('i', { style: { width: `${Math.round(Math.max(0, Math.min(1, k)) * 100)}%` } }));

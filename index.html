@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="styles/play.css" />
     <link rel="stylesheet" href="styles/screens.css" />
     <link rel="stylesheet" href="styles/garage.css" />
+    <link rel="stylesheet" href="styles/kid.css" />
     <script type="module" src="src/main.js"></script>
   </head>
   <body>
@@ -154,6 +155,14 @@
           <button id="btn-drive"><i data-icon="map"></i><b>Free drive</b><small>Explore, no rules</small></button>
           <button id="btn-today"><i data-icon="calendar"></i><b>Challenges</b><small id="home-today"></small></button>
         </nav>
+      </section>
+
+      <!-- Home for children who can't read yet: pictures only -->
+      <section id="screen-kid" class="screen screen-kid" hidden>
+        <button id="kid-who" class="avatar kid-who" aria-label="Change player"></button>
+        <button id="kid-grownup" class="g-btn" aria-label="Settings (grown-ups)"><i data-icon="gear"></i></button>
+        <button id="kid-play" class="kid-play" aria-label="Play"><i data-icon="play"></i></button>
+        <nav class="kid-nav" id="kid-nav"></nav>
       </section>
 
       <!-- Who's playing? -->
@@ -332,6 +341,16 @@
         </div>
       </section>
 
+      <!-- Results for children who can't read yet -->
+      <section id="screen-kidresults" class="screen screen-dim screen-kidresults" aria-label="Finished" hidden>
+        <div class="confetti-rain" id="kid-confetti" aria-hidden="true"></div>
+        <div class="kid-hero" id="kid-hero" aria-hidden="true"></div>
+        <div class="kid-stars" id="kid-stars" role="img"></div>
+        <div class="car-stamps kid-stamps" id="kid-stamps"></div>
+        <button id="kid-next" class="kid-play" aria-label="Next"><i data-icon="play"></i></button>
+        <button id="kid-home" class="kid-small" aria-label="Home"><i data-icon="home"></i></button>
+      </section>
+
       <!-- Level up, new vehicles -->
       <section id="screen-reward" class="screen screen-dim screen-reward" hidden>
         <div class="reward" role="dialog" aria-modal="true" aria-labelledby="reward-title">
@@ -339,7 +358,7 @@
           <h2 id="reward-title"></h2>
           <div class="reward-pic" id="reward-pic"></div>
           <ul id="reward-list"></ul>
-          <button id="reward-ok" class="btn-main"><span>Continue</span></button>
+          <button id="reward-ok" class="btn-main" aria-label="Continue"><span>Continue</span><i data-icon="check"></i></button>
         </div>
       </section>
 
@@ -380,6 +399,7 @@
               <h3>Players</h3>
               <p class="note">Each player has their own vehicles, stars and trophies. <b>Little Driver</b> keeps the car on the road, rescues it when stuck, skips knockout races and makes rivals easier. Removing a player deletes their progress.</p>
               <div class="gu-profiles" id="gu-profiles"></div>
+              <label class="toggle-row"><input type="checkbox" data-setting="pictures" /> <span>Picture screens for Little Drivers: no words, a voice instead. Off shows worlds, challenges and trophies.</span></label>
               <div class="row-inline">
                 <button id="gu-lesson" class="btn-line"><i data-icon="wheel"></i><span>First drive</span></button>
                 <button id="gu-races" class="btn-line"><i data-icon="flag"></i><span>Classic career</span></button>
@@ -422,6 +442,7 @@
               <label class="slider-row"><span>Music</span><input type="range" min="0" max="1" step="0.05" data-setting="musicVolume" /></label>
               <label class="slider-row"><span>Engines</span><input type="range" min="0" max="1" step="0.05" data-setting="engineVolume" /></label>
               <label class="slider-row"><span>Effects</span><input type="range" min="0" max="1" step="0.05" data-setting="effectsVolume" /></label>
+              <label class="slider-row"><span>Voice</span><input type="range" min="0" max="1" step="0.05" data-setting="voiceVolume" /></label>
             </section>
             <section>
               <h3>Graphics</h3>
@@ -458,6 +479,7 @@
       <section id="screen-loading" class="screen screen-loading" hidden>
         <div class="loading-art" id="loading-art" aria-hidden="true"></div>
         <div class="loading-info">
+          <span class="loading-car" id="loading-car" aria-hidden="true"></span>
           <small id="loading-kicker"></small>
           <h2 id="loading-title"></h2>
           <p id="loading-tip"></p>
