@@ -13,7 +13,8 @@ import { TRACK_BY_ID, DEFAULT_TRACK } from './data/tracks/index.js';
 import { WORLDS, WORLD_BY_ID } from './data/worlds/index.js';
 import { buildTrack3D } from './world/track3d.js';
 import { DrivingSession, SPEED_TO_KMH } from './sim/session.js';
-import { createRun, stuntVariant } from './sim/challenge.js';
+import { createRun, stuntVariant, lessonVariant } from './sim/challenge.js';
+import { Lesson, LESSON_TRACK } from './sim/lesson.js';
 import { GhostRecorder, GhostPlayer } from './sim/ghost.js';
 import { OpenWorld } from './world/openWorld.js';
 import { FreeSession } from './sim/freeDrive.js';
@@ -41,7 +42,13 @@ import { WorldsScreen, EventsScreen, CLASSIC } from './ui/worldsScreen.js';
 import { TodayScreen } from './ui/todayScreen.js';
 import { Achievements } from './core/achievements.js';
 import { BadgesScreen } from './ui/badgesScreen.js';
-import { AutoQuality } from './core/autoQuality.js';
+import { AutoQuality, TIERS } from './core/autoQuality.js';
+import { BlackBox } from './core/blackbox.js';
+import { speedCheck, describeCheck, CHECK_VERSION } from './core/speedCheck.js';
+import { LogPanel } from './ui/logPanel.js';
+import { BackupPanel, RestoreScreen } from './ui/backupPanel.js';
+import { restoreBackup } from './core/backup.js';
+import { LessonCard, FirstCarScreen } from './ui/firstDrive.js';
 import { kitSlots } from './data/looks.js';
 import { Player } from './core/player.js';
 import { hydrateIcons } from './ui/icons.js';
@@ -63,6 +70,19 @@ const storageOrNull = (() => {
     return null; // cookies blocked
   }
 })();
+// Frame rates and errors, from the first moment on.
+const blackbox = new BlackBox(storageOrNull, { tab: tabId() });
+window.addEventListener('error', (e) => blackbox.error(e.message, e.error?.stack || `${e.filename}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => blackbox.error(e.reason?.message || e.reason, e.reason?.stack));
+/** An id that survives a reload, so a crashed tab knows itself. */
+function tabId() {
+  try {
+    return (sessionStorage['pocketracers-tab'] ||= Math.random().toString(36).slice(2));
+  } catch {
+    return '';
+  }
+}
+
 const db = await openDb();
 const vault = new Vault(storageOrNull, db?.save);
 await vault.restore();
@@ -92,15 +112,17 @@ const campaign = new Campaign({ career, records, player, progress, daily, achiev
 
 // The last few built maps are kept, so switching back is instant.
 const builtTracks = new Map();
+/** Versions of a map, by the part of its key after '#'. */
+const VARIANTS = { stunt: stuntVariant, lesson: lessonVariant };
 function getTrack(key) {
-  const [id, stunt] = key.split('#');
-  const T = builtTracks.get(key) || buildTrack3D(stunt ? stuntVariant(TRACK_BY_ID[id]) : TRACK_BY_ID[id]);
+  const [id, variant] = key.split('#');
+  const T = builtTracks.get(key) || buildTrack3D(variant ? VARIANTS[variant](TRACK_BY_ID[id]) : TRACK_BY_ID[id]);
   builtTracks.delete(key);
   builtTracks.set(key, T);
   if (builtTracks.size > 3) builtTracks.delete(builtTracks.keys().next().value);
   return T;
 }
-let trackKey = settings.track; // a track id, or 'id#stunt'
+let trackKey = settings.track; // a track id, or 'id#variant'
 const track = getTrack(trackKey);
 let car = makeVehicle(garage.selected, garage.custom(garage.selected), garage.upgrades(garage.selected));
 const session = new DrivingSession(track, car);
@@ -159,6 +181,8 @@ function applyQuality(level) {
   appliedQuality = level;
   renderer.setQuality(level);
 }
+/** The graphics level for the log: "auto high" or "medium". */
+const graphicsNow = () => `${autoQuality ? 'auto ' : ''}${appliedQuality}`;
 function syncAutoLabel() {
   const l = autoQuality?.level;
   $('graphics-auto').textContent = l ? `Auto (${l[0].toUpperCase()}${l.slice(1)})` : 'Auto';
@@ -167,7 +191,7 @@ function applySettings() {
   input.configure(settings);
   session.steerSensitivity = settings.steerSensitivity;
   if (settings.graphics === 'auto') {
-    autoQuality ||= new AutoQuality(settings.autoTier);
+    autoQuality ||= new AutoQuality(settings.autoTier, settings.autoCeiling);
     applyQuality(autoQuality.level);
   } else {
     autoQuality = null;
@@ -200,6 +224,46 @@ function syncSettingsForm() {
     } else if (el.type === 'checkbox') el.checked = v;
     else if (el.type === 'range') el.value = String(v);
   }
+}
+
+/**
+ * First drive with graphics on Auto: time the real scene at each level and
+ * start with one this device can keep up with.
+ */
+async function checkSpeed(id) {
+  if (!autoQuality || settings.speedCheck >= CHECK_VERSION || document.hidden) return;
+  await loadingScreen.show({ id, title: 'Checking your device', kicker: 'Only once', tip: 'Finding the best picture that still runs smoothly.' });
+  await renderer.worldReady;
+  const { gl } = renderer;
+  const px = new Uint8Array(4);
+  const result = await speedCheck(applyQuality, () => {
+    if (worldMode) renderer.renderWorld(free, 1, 1 / 60);
+    else renderer.render(session, 1, 1 / 60);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // waits for the graphics chip
+  });
+  renderer.camDir = null;
+  // Timings from a hidden page or a lost context mean nothing: ask again next time.
+  if (!document.hidden && !renderer.lost) {
+    Object.assign(settings, { autoTier: result.level, autoCeiling: result.ceiling, autoFails: 0, speedCheck: CHECK_VERSION });
+    blackbox.speedCheck(describeCheck(result));
+  }
+  autoQuality = null;
+  applySettings();
+  await loadingScreen.hide();
+}
+
+/** Auto changed the level while driving. A level that fails twice is given up. */
+function autoChanged(level) {
+  const down = TIERS.indexOf(level) < TIERS.indexOf(settings.autoTier);
+  if (down && ++settings.autoFails >= 2) {
+    settings.autoCeiling = level;
+    settings.autoFails = 0;
+  }
+  applyQuality(level);
+  settings.autoTier = level;
+  saveSettings(settings, vault);
+  syncAutoLabel();
+  blackbox.quality(level);
 }
 
 /** Turn on tilt steering. Must run inside a user gesture for iOS. */
@@ -239,6 +303,7 @@ function saveAll() {
 
 /** Hide every menu and the driving interface. */
 function clearScreens() {
+  blackbox.hold();
   for (const s of Object.values(menus)) s.close();
   resultsScreen.close();
   rewardScreen.close();
@@ -264,6 +329,7 @@ function showDriving() {
   input.touch.enabled = true;
   mode = 'driving';
   autoQuality?.reset();
+  blackbox.go({ car: car.id, q: blackbox.run?.s ? blackbox.run.q : graphicsNow() });
   audio.resume();
   requestAnimationFrame(() => input.touch.measure());
 }
@@ -271,6 +337,7 @@ function showDriving() {
 function pause() {
   if (mode !== 'driving') return;
   mode = 'paused';
+  blackbox.hold();
   settleRoam();
   saveAll();
   input.releaseAll();
@@ -288,7 +355,7 @@ function resume() {
 
 /**
  * Switch to another map, behind the loading screen if it isn't up already.
- * @param key a track id, or 'id#stunt' for the version with extra ramps
+ * @param key a track id, or 'id#variant' (see VARIANTS)
  */
 async function loadTrack(key, info = null) {
   if (key === trackKey) return;
@@ -316,12 +383,18 @@ function settleRoam() {
 /** Leave whatever is being driven: back to an empty road in one's own car. */
 function leaveRun() {
   clearTimeout(resultsTimer);
+  blackbox.stop();
   if (roam) {
     settleRoam();
     if (roam.credits > 0) badgesScreen.notice({ icon: 'globe', kicker: 'Free drive', text: `${roam.km.toFixed(1)} km`, credits: roam.credits });
     roam = null;
   }
   if (race) {
+    if (race instanceof Lesson) {
+      lessonCard.hide();
+      session.assist = profiles.littleDriver();
+      syncFinds();
+    }
     race = null;
     raceEvent = null;
     ghostRun = null;
@@ -357,6 +430,7 @@ function leaveToOrigin() {
   saveAll();
   if (to === 'worlds') go('worlds', e?.world || (e ? CLASSIC : undefined));
   else if (to === 'today') go('today', e?.cup ? 'cups' : 'daily');
+  else if (to === 'grownup') openSettings();
   else go(to);
   showRewards();
 }
@@ -437,6 +511,7 @@ async function startEvent(e) {
     leaveRun();
     clearScreens();
     mode = 'loading';
+    blackbox.start({ where: e.track, mode: e.mode, car: car.id, q: graphicsNow() });
     await loadTrack(e.mode === 'stunt' && TRACK_BY_ID[e.track].world ? `${e.track}#stunt` : e.track, { title: e.name, tip: MODES[e.mode].rule });
     await tilt;
     const v = vehicleFor(e, garage);
@@ -463,6 +538,7 @@ async function startEvent(e) {
     }
     hud.setRace(race);
     achievements.visitMap(e.track);
+    await checkSpeed(e.track);
     audio.scene('race', TRACK_BY_ID[e.track]);
     showDriving();
     if (bonus) hud.toast(`${BONUS_EVENTS[bonus].name}: ${BONUS_EVENTS[bonus].text}`, 3000);
@@ -478,8 +554,69 @@ function startCup(cup, round) {
   startEvent(cupEvent(cup, round));
 }
 
+/** Teach the controls by driving; the first time it wins a vehicle. */
+async function startLesson() {
+  if (starting) return;
+  starting = true;
+  try {
+    audio.unlock();
+    const tilt = settings.controlScheme === 'tilt' ? chooseScheme('tilt') : null;
+    if (!['driving', 'paused', 'results', 'loading'].includes(mode)) origin = mode;
+    leaveRun();
+    clearScreens();
+    mode = 'loading';
+    blackbox.start({ where: LESSON_TRACK, mode: 'first drive', car: car.id, q: graphicsNow() });
+    await loadTrack(`${LESSON_TRACK}#lesson`, { title: 'First drive', kicker: 'About a minute', tip: 'Steer, burn nitro, drift, and take a car down.' });
+    await tilt;
+    session.assist = true;
+    race = new Lesson(session, { rival: makeVehicle('dusty') });
+    renderer.setRacers(session.racers);
+    hud.setRace(race);
+    await checkSpeed(LESSON_TRACK);
+    audio.scene('race', TRACK_BY_ID[LESSON_TRACK]);
+    lessonCard.show(race, matchMedia('(pointer: coarse)').matches ? settings.controlScheme : 'keys');
+    showDriving();
+  } finally {
+    starting = false;
+  }
+}
+
+/** The first drive is over: pick a vehicle, or just carry on. */
+function finishLesson() {
+  if (player.feats.lesson || !firstCarScreen.offers().length) {
+    leaveToOrigin();
+    return;
+  }
+  leaveRun();
+  go('firstcar');
+}
+
+function skipLesson() {
+  sound('back');
+  leaveRun();
+  if (profiles.current) toTitle();
+  else go('profiles', 'new');
+}
+
+/** Hand over the vehicle won in the first drive. */
+function giveFirstCar(id) {
+  garage.award(id);
+  garage.select(id);
+  player.feats.lesson = 1;
+  player.dirty = true;
+  campaign.grant({ credits: 500 });
+  useVehicle(id);
+  syncGarageStats();
+  saveAll();
+}
+
 function showResults() {
   if (!race?.results) return;
+  if (race instanceof Lesson) {
+    finishLesson();
+    return;
+  }
+  keepSaves();
   // Badges earned now show as chips in the results panel.
   badgesScreen.inline = $('results-badges');
   badgesScreen.inline.textContent = '';
@@ -507,6 +644,14 @@ function showResults() {
   });
 }
 let next = null;
+
+let asked = false;
+/** Something worth keeping now: ask the browser not to clear it. (Firefox would interrupt with a question.) */
+function keepSaves() {
+  if (asked || /firefox/i.test(navigator.userAgent)) return;
+  asked = true;
+  navigator.storage?.persist?.().then((kept) => (backupPanel.kept = kept)).catch(() => {});
+}
 
 /** What Play starts. Little Drivers aren't sent to knockout races. */
 const nextEvent = () => campaign.nextEvent((e) => profiles.littleDriver() && e.mode === 'elimination');
@@ -537,6 +682,7 @@ async function startRoam(id) {
     leaveRun();
     clearScreens();
     mode = 'loading';
+    blackbox.start({ where: id, mode: 'free drive', car: car.id, q: graphicsNow() });
     if (id === ISLAND.id || id === BIG_LAND.id) await enterWorld(id);
     else {
       settings.track = id;
@@ -548,6 +694,7 @@ async function startRoam(id) {
     }
     await tilt;
     roam = { km: 0, paid: { score: 0, km: 0 }, credits: 0 };
+    await checkSpeed(id);
     showDriving();
   } finally {
     starting = false;
@@ -627,11 +774,63 @@ const profilesScreen = new ProfilesScreen({
       saveAll();
       profiles.add(id);
       profiles.setLittleDriver(id, little);
-      usePlayer(id);
+      usePlayer(id, firstCar);
     } else gate.ask((ok) => ok && profilesScreen.open('new'));
   },
 });
+// A vehicle won before there was a player to give it to.
+let firstCar = null;
+const firstCarScreen = new FirstCarScreen({
+  garage,
+  sound,
+  onPick: (id) => {
+    if (profiles.current) {
+      giveFirstCar(id);
+      toTitle();
+    } else {
+      firstCar = id;
+      go('profiles', 'new');
+    }
+  },
+});
+const lessonCard = new LessonCard({ onSkip: skipLesson });
+
+const backupPanel = new BackupPanel({
+  vault,
+  settings,
+  sound,
+  beforeSave: saveAll,
+  onSaved: () => {
+    settings.backupAt = Date.now();
+    saveSettings(settings, vault);
+  },
+  onRestore: () => go('restore', 'grownup'),
+  onUndo: async (backup) => {
+    if (backup && (await restoreBackup(vault, backup, { undo: false }))) location.reload();
+  },
+});
+const restoreScreen = new RestoreScreen({
+  vault,
+  sound,
+  onClose: () => {
+    if (restoreFrom === 'grownup') openSettings();
+    else toTitle();
+  },
+  onDone: () => location.reload(),
+});
+let restoreFrom = 'title';
+
 const offlinePanel = new OfflinePanel();
+const logPanel = new LogPanel({
+  blackbox,
+  settings,
+  gl: renderer.gl,
+  sound,
+  onCheckAgain: () => {
+    settings.speedCheck = 0;
+    saveSettings(settings, vault);
+  },
+});
 const grownupScreen = new GrownupScreen({
   profiles,
   sound,
@@ -646,11 +845,29 @@ const grownupScreen = new GrownupScreen({
   },
   onAdd: () => go('profiles', 'new'),
   onRaces: () => go('events'),
-  onDone: () => (profiles.list.length ? toTitle() : go('profiles', 'new')),
+  onLesson: startLesson,
+  onDone: () => toTitle(),
 });
+function openSettings() {
+  go('grownup');
+  syncSettingsForm();
+  offlinePanel.refresh();
+  logPanel.refresh();
+  backupPanel.refresh();
+}
 
 const titleScreen = {
   open() {
+    $('screen-title').hidden = false;
+    // Nobody has played here yet: one button, straight onto the road.
+    const isNew = !profiles.list.length;
+    $('screen-title').classList.toggle('welcome', isNew);
+    if (isNew) {
+      $('home-next').textContent = 'Learn to drive in a minute';
+      return;
+    }
+    $('btn-lesson').hidden = !!player.feats.lesson || player.level > 3 || !firstCarScreen.offers().length;
+    $('btn-grownup').classList.toggle('due', backupPanel.due(player.level));
     if (daily.roll(player.level)) daily.save();
     const e = nextEvent();
     updateHome({
@@ -665,7 +882,6 @@ const titleScreen = {
       worldsOpen: WORLDS.filter((w) => campaign.worldOpen(w.id)).length,
       dayOpen: daily.eventDone < dayKey(),
     });
-    $('screen-title').hidden = false;
   },
   close: () => ($('screen-title').hidden = true),
 };
@@ -679,6 +895,14 @@ const menus = {
   events: eventsScreen,
   badges: badgesScreen,
   grownup: grownupScreen,
+  firstcar: firstCarScreen,
+  restore: {
+    open(from) {
+      restoreFrom = from;
+      restoreScreen.open(() => profiles.list.length);
+    },
+    close: () => restoreScreen.close(),
+  },
 };
 
 /** Garage-derived badge stats (cars owned, upgrades, style). */
@@ -722,10 +946,13 @@ function rebindPlayer() {
   if (free) free.assist = profiles.littleDriver();
 }
 
-function usePlayer(id) {
+/** @param gift  a vehicle won just before this player was added */
+function usePlayer(id, gift = null) {
   saveAll();
   profiles.select(id);
   rebindPlayer();
+  firstCar = null;
+  if (gift) giveFirstCar(gift);
   toTitle();
 }
 
@@ -795,6 +1022,11 @@ function trackEvent(e) {
       break;
   }
 }
+/** Nothing counts toward trophies in the first drive. */
+function learnt(e) {
+  if (e.type === 'lesson' && e.ok) audio.ui('badge');
+  if (e.type === 'takedown' && !settings.reduceEffects) loop.slowMotion(0.55);
+}
 const splitToken = (id) => {
   const i = id.lastIndexOf(':');
   return [id.slice(0, i), Number(id.slice(i + 1))];
@@ -830,7 +1062,10 @@ const opener = (fn, lock = false) => () => {
   fn();
 };
 // Play goes straight into the next race: no list to read.
-on('btn-races', opener(() => startEvent(nextEvent()), true));
+on('btn-races', opener(() => (profiles.list.length ? startEvent(nextEvent()) : startLesson()), true));
+on('btn-lesson', opener(startLesson, true));
+on('btn-skip-lesson', opener(() => go('profiles', 'new')));
+on('btn-have-backup', opener(() => go('restore', 'title')));
 on('btn-worlds', opener(() => go('worlds'), true));
 on('btn-garage', opener(openGarage));
 on('btn-drive', opener(() => go('maps'), true));
@@ -841,10 +1076,7 @@ on('btn-grownup', () => {
   audio.unlock();
   click();
   gate.ask((ok) => {
-    if (!ok) return;
-    go('grownup');
-    syncSettingsForm();
-    offlinePanel.refresh();
+    if (ok) openSettings();
   });
 });
 
@@ -853,7 +1085,8 @@ on('btn-resume', resume);
 on('btn-menu', () => leaveToOrigin());
 on('btn-restart', () => {
   if (race) {
-    startEvent(raceEvent);
+    if (race instanceof Lesson) startLesson();
+    else startEvent(raceEvent);
     return;
   }
   settleRoam();
@@ -966,6 +1199,7 @@ window.addEventListener('orientationchange', () => setTimeout(onResize, 150));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
+    blackbox.hold(); // the browser may drop a hidden page: that is no crash
     saveAll();
     vault.flush();
     audio.suspend();
@@ -973,6 +1207,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('blur', pause);
 window.addEventListener('pagehide', () => {
+  blackbox.hold();
   settleRoam();
   saveAll();
   vault.flush();
@@ -1001,7 +1236,7 @@ const loop = new GameLoop({
     } else session.step(dt, input.read());
     km += (Math.abs(active().player.speed) * SPEED_TO_KMH * dt) / 3600;
     if (km >= 0.1) {
-      tally('km', km);
+      if (!(race instanceof Lesson)) tally('km', km);
       if (roam) roam.km += km;
       km = 0;
     }
@@ -1030,8 +1265,14 @@ const loop = new GameLoop({
       renderer.setRun(race, ghostRun?.play?.p);
       renderer.render(session, a, dt);
     }
+    const learning = race instanceof Lesson;
+    if (learning) {
+      lessonCard.update();
+      if (race.slow && mode === 'driving') loop.slowMotion(0.3);
+    }
     for (const e of S.events) {
-      trackEvent(e);
+      if (learning) learnt(e);
+      else trackEvent(e);
       if (worldMode) renderer.worldEvent(e, free);
       else renderer.onEvent(e, session);
       audio.onEvent(e);
@@ -1049,13 +1290,9 @@ const loop = new GameLoop({
     audio.update(S.player, car.handling.maxSpeed, input.state.throttle, dt, S);
     hud.update(S);
     if (worldMode) openHud.update(dt);
+    blackbox.frame(realDt * 1000, loop.workMs);
     const level = autoQuality?.frame(realDt * 1000);
-    if (level) {
-      applyQuality(level);
-      settings.autoTier = level;
-      saveSettings(settings, vault);
-      syncAutoLabel();
-    }
+    if (level) autoChanged(level);
   },
 });
 let titleYaw = Math.PI - 0.75;
@@ -1075,6 +1312,13 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || params.ha
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+$('game').addEventListener('webglcontextlost', () => blackbox.error('Graphics context lost', `${trackKey || 'open world'}, ${appliedQuality}`));
+// Which version of the game this is: the name of its offline copy.
+globalThis.caches
+  ?.keys()
+  .then((names) => (blackbox.version = names.find((n) => n.startsWith('pocketracers-shell-'))?.slice(19) || ''))
+  .catch(() => {});
+
 applySettings();
 useVehicle(garage.selected);
 syncGarageStats();
@@ -1082,8 +1326,8 @@ syncFinds();
 session.assist = profiles.littleDriver();
 daily.roll(player.level);
 campaign.prizes(); // anything won by an older save
-// Shared device: ask who is playing (or let the first player pick an animal).
-if (profiles.list.length !== 1) go('profiles', profiles.list.length ? 'pick' : 'new');
+// Shared device: ask who is playing. Nobody yet: the home screen welcomes them.
+if (profiles.list.length > 1) go('profiles', 'pick');
 else go('title');
 enforceLandscape();
 loop.start();
@@ -1092,7 +1336,7 @@ if (params.has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
 window.__pocketRacers = {
-  player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
+  blackbox, startLesson, backupPanel, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
   get minimap() { return openHud.minimap; },
   get free() { return free; },
   get worldMode() { return worldMode; },

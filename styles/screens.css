@@ -420,6 +420,173 @@
   color: var(--text);
 }
 
+/* Before anyone has played: the logo, one big button, two small ones. */
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.screen .chip-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px 0 12px;
+  border-radius: 20px;
+  background: rgba(11, 14, 20, 0.7);
+  font: 600 16px/1 var(--head);
+}
+.chip-btn .ico {
+  font-size: 16px;
+  color: var(--signal);
+}
+.home-start {
+  display: none;
+  gap: 10px;
+}
+.screen .home-start .btn-line {
+  min-height: 42px;
+  padding: 0 15px;
+  font: 600 16px/1 var(--head);
+}
+.welcome .home-top,
+.welcome .home-nav {
+  visibility: hidden;
+}
+.welcome .home-chips {
+  display: none;
+}
+.welcome .home-start {
+  display: flex;
+}
+.g-btn.due::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--hot);
+}
+
+/* --- first vehicle, restoring a backup ---------------------------------- */
+
+.screen-firstcar {
+  align-content: center;
+  gap: 10px;
+  text-align: center;
+}
+.screen-firstcar > small {
+  font: 600 17px/1 var(--head);
+  color: var(--signal);
+}
+.screen-firstcar h2 {
+  font-size: 36px;
+}
+.offer-row {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.screen .offer {
+  width: min(220px, 29vw);
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 8px 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(18, 23, 34, 0.9);
+  text-align: center;
+}
+.offer:active {
+  background: var(--bg-3);
+}
+.offer .car-pic {
+  width: 100%;
+}
+.offer b {
+  font: italic 700 24px/1 var(--head);
+  text-transform: uppercase;
+}
+.screen .offer small {
+  min-height: 2.4em;
+  font-size: 14px;
+}
+.offer .take {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 6px;
+  background: var(--signal);
+  color: var(--signal-ink);
+  font: 700 17px/1 var(--head);
+}
+.restore {
+  width: min(470px, 92vw);
+  max-width: none;
+  display: grid;
+  gap: 11px;
+}
+.screen .restore h2 {
+  font-size: 25px;
+}
+#restore-pick,
+#restore-found {
+  display: grid;
+  gap: 11px;
+}
+#restore-pick[hidden],
+#restore-found[hidden] {
+  display: none;
+}
+.restore textarea {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 10px 12px;
+  resize: none;
+  color: var(--text);
+  font: 500 15px/1.4 var(--body);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.restore .btn-line {
+  min-height: 44px;
+  padding: 0 15px;
+  font: 600 16px/1 var(--head);
+}
+.restore-error {
+  margin: 0;
+  color: var(--hot);
+  font-weight: 600;
+}
+.restore-error:empty {
+  display: none;
+}
+.restore-players {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.restore-players li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.restore-players b {
+  display: block;
+  font: 600 18px/1.1 var(--head);
+}
+
 /* --- who's playing ------------------------------------------------------ */
 
 .screen-profiles {
@@ -1606,6 +1773,9 @@
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line-2);
 }
+.settings .btn-line:disabled {
+  opacity: 0.5;
+}
 .settings .btn-line {
   justify-self: start;
   min-height: 40px;
@@ -1613,6 +1783,55 @@
   text-transform: none;
   letter-spacing: 0;
   padding: 0 14px;
+}
+.log-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log-list li {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.log-list li > b {
+  font: 700 20px/1 var(--head);
+  color: var(--grade);
+}
+.log-list li > b .ico {
+  width: 18px;
+  height: 18px;
+}
+.log-list span b {
+  display: block;
+  font: 600 15px/1.15 var(--head);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-list small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.log-list .good {
+  --grade: var(--good);
+}
+.log-list .fair {
+  --grade: var(--gold);
+}
+.log-list .poor {
+  --grade: var(--hot);
+}
+.copy-box {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  opacity: 0;
 }
 .segmented {
   display: flex;

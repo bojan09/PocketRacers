@@ -22,9 +22,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   soundOn: true,
   graphics: 'auto', // 'auto' | 'low' | 'medium' | 'high'
   autoTier: 'high', // where Auto settled last time
+  autoCeiling: 'high', // the best level Auto still tries on this device
+  autoFails: 0, // how often that level turned out too slow while driving
+  speedCheck: 0, // version of the speed check this device has done
   reduceEffects: false,
   showFps: false,
   triedSchemes: [],
+  backupAt: 0, // when the last backup was made (ms), 0 = never
   track: DEFAULT_TRACK, // free-drive map
 });
 
@@ -33,6 +37,7 @@ const VALID = {
   buttonSize: ['s', 'm', 'l'],
   graphics: ['auto', 'low', 'medium', 'high'],
   autoTier: ['low', 'medium', 'high'],
+  autoCeiling: ['low', 'medium', 'high'],
   track: Object.keys(TRACK_BY_ID),
 };
 

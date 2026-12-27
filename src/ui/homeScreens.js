@@ -209,12 +209,16 @@ export class Gate {
 
 /** Grown-up settings: players, the full race list and every setting. */
 export class GrownupScreen {
-  constructor({ profiles, onRemove, onAdd, onRaces, onDone, onLittleDriver, sound }) {
+  constructor({ profiles, onRemove, onAdd, onRaces, onLesson, onDone, onLittleDriver, sound }) {
     Object.assign(this, { profiles, onRemove, onAdd, onRaces, onLittleDriver, sound });
     this.root = $('screen-grownup');
     $('grownup-done').addEventListener('click', () => {
       sound('back');
       onDone();
+    });
+    $('gu-lesson').addEventListener('click', () => {
+      sound('open');
+      onLesson();
     });
     $('gu-races').addEventListener('click', () => {
       sound('open');

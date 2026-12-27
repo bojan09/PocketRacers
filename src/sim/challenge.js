@@ -168,6 +168,11 @@ export function stuntVariant(def) {
   return { ...def, ramps: [...def.ramps, ...more], hazards: [] };
 }
 
+/** A calm version of a layout for the first drive: nothing in the way. */
+export function lessonVariant(def) {
+  return { ...def, env: { ...def.env, storm: null }, routes: [], ramps: [], hazards: [], patches: [], roadSmash: 0, trafficCount: 0 };
+}
+
 /** Set up any mode on a session. Traffic is set first: it is placed on reset. */
 export function createRun(session, opts) {
   session.trafficCount = opts.traffic ?? MODES[opts.mode].traffic ?? 0;

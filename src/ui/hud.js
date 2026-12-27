@@ -55,7 +55,8 @@ export class Hud {
   setRace(race) {
     this.race = race;
     this.goal = race?.status ? race : null;
-    this.el.posPill.hidden = !race || !!this.goal || race.mode === 'timetrial';
+    this.alone = race?.mode === 'timetrial' || race?.mode === 'lesson';
+    this.el.posPill.hidden = !race || !!this.goal || this.alone;
     this.el.goal.hidden = !this.goal;
     this.root.classList.toggle('goal', !!this.goal);
     this.el.countdown.hidden = true;
@@ -95,7 +96,7 @@ export class Hud {
     const p = session.player;
     const race = this.race;
     if (this.goal) this.updateGoal();
-    else if (race && race.mode !== 'timetrial') this.set('pos', `${race.position()}/${race.entrants.filter((b) => !b.result || !b.result.eliminated).length}`);
+    else if (race && !this.alone) this.set('pos', `${race.position()}/${race.entrants.filter((b) => !b.result || !b.result.eliminated).length}`);
     this.set('score', session.fun.score.toLocaleString('en'));
     const combo = session.fun.combo;
     if (this.last.comboN !== combo) {
@@ -180,6 +181,7 @@ export class Hud {
       case 'racerOut':
         return this.toast(`${e.name} is out`, 1600);
       case 'finish':
+        if (e.lesson) return this.popup('YOU CAN DRIVE', '', 'big');
         return this.popup(e.challenge ? 'TIME' : 'FINISH', '', 'big');
       case 'eliminated':
         return this.popup('KNOCKED OUT', '', 'big');

@@ -186,6 +186,39 @@ export class Vault {
     }
   }
 
+  /**
+   * Swap in a whole set of saves (from a backup). Afterwards nothing is saved
+   * any more, so what is still in memory can't overwrite it: reload the page.
+   * @param entries  [[key, text]]  @param owns  (key) => part of what is replaced
+   */
+  async replace(entries, owns) {
+    if (this.frozen) return false;
+    clearTimeout(this.timer);
+    this.timer = 0;
+    const next = new Map(entries);
+    const all = new Map(this.queue);
+    for (const k of new Set([...this.localKeys(), ...this.mem.keys()])) {
+      if (!owns(k) || next.has(k)) continue;
+      this.eraseLocal(k);
+      all.set(k, null);
+    }
+    for (const [k, v] of next) {
+      this.writeLocal(k, v);
+      all.set(k, v);
+    }
+    this.rev++;
+    // If localStorage could not take it all, the database must win next time.
+    const partial = this.mem.size > 0;
+    this.writeLocal(REV, String(partial ? this.rev - 1 : this.rev));
+    this.freeze();
+    try {
+      await this.db?.putAll([...all, [REV, this.rev]]);
+      return !partial || !!this.db;
+    } catch {
+      return !partial;
+    }
+  }
+
   /** Stop saving: another tab has taken over. */
   freeze() {
     this.frozen = true;

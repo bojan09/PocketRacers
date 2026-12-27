@@ -11,9 +11,10 @@ const SETTLE = 1.5; // ignore frames right after a change (resize hitch)
 const SMOOTH = 0.1;
 
 export class AutoQuality {
-  constructor(start = 'high') {
-    this.tier = TIERS.indexOf(start);
-    this.ceiling = TIERS.length - 1; // highest level not yet proven too slow
+  /** @param ceiling  the highest level worth trying on this device */
+  constructor(start = 'high', ceiling = 'high') {
+    this.ceiling = TIERS.indexOf(ceiling);
+    this.tier = Math.min(TIERS.indexOf(start), this.ceiling);
     this.reset();
   }
 

@@ -30,6 +30,7 @@ export class GameLoop {
     this.raf = 0;
     this.slow = 0; // seconds of slow motion left
     this.frameMs = 16.7; // smoothed, for the FPS meter / quality heuristics
+    this.workMs = 0; // how long the game itself took over the last frame
     this._tick = this._tick.bind(this);
   }
 
@@ -53,6 +54,7 @@ export class GameLoop {
 
   _tick(now) {
     if (!this.running) return;
+    const began = performance.now();
     const dt = Math.max(0, now - this.last) / 1000; // the first frame can carry an older time
     this.last = now;
     this.frameMs += (dt * 1000 - this.frameMs) * 0.05;
@@ -63,6 +65,7 @@ export class GameLoop {
     }
     advance(this.state, dt * scale, this.update);
     this.render(this.state.accumulator / FIXED_DT, dt * scale, dt);
+    this.workMs = performance.now() - began;
     this.raf = requestAnimationFrame(this._tick);
   }
 }

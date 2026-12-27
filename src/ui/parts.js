@@ -20,6 +20,9 @@ export function stars(n, of = 3) {
   return el('span', { class: 'stars', 'aria-label': `${n} of ${of} stars`, html: Array.from({ length: of }, (_, i) => icon('star', i < n ? 'on' : '')).join('') });
 }
 
+/** Track id without the version ('id#stunt' and the like). */
+export const plainId = (key) => key.split('#')[0];
+
 /** Photo of a place: a world, a classic circuit or an open map. */
 export const artUrl = (trackOrWorld) => `assets/art/${TRACK_BY_ID[trackOrWorld]?.world || trackOrWorld}.webp`;
 export const setArt = (node, id) => (node.style.backgroundImage = `url("${artUrl(id)}")`);

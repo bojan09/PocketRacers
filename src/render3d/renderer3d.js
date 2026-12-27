@@ -568,7 +568,7 @@ export class Renderer3D {
         this.drawLit(this.gateArch, m);
       }
     }
-    const target = session.racers.find((r) => r.bounty);
+    const target = session.racers.find((r) => r.bounty || r.marked);
     if (target && !(target.p.ghost > 0)) {
       this.arrowMesh ||= uploadMesh(this.gl, markerArrow());
       T.frame(target.p.z, target.p.x, fr, target.p.route);

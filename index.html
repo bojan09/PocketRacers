@@ -53,6 +53,12 @@
           <div class="goal-bar"><i id="goal-fill"></i></div>
           <div class="goal-marks" id="goal-marks"></div>
         </div>
+        <div class="lesson" id="lesson" aria-live="polite" hidden>
+          <div class="lesson-dots" id="lesson-dots" aria-hidden="true"></div>
+          <b id="lesson-title"></b>
+          <p id="lesson-text"></p>
+          <button id="lesson-skip" class="btn-line"><span>Skip</span></button>
+        </div>
         <div class="hud-right">
           <button id="btn-honk" class="g-btn honk-btn" aria-label="Honk"><i data-icon="horn"></i></button>
           <div class="speedo"><b id="hud-speed">0</b><span>km/h</span></div>
@@ -132,6 +138,13 @@
         <div class="home-main">
           <h1 class="logo"><span>Pocket</span> <span>Racers</span></h1>
           <button id="btn-races" class="play-btn" aria-label="Play"><i data-icon="play"></i><span><b>Play</b><small id="home-next"></small></span></button>
+          <div class="home-chips">
+            <button id="btn-lesson" class="chip-btn"><i data-icon="gift"></i><span>First drive: win a vehicle</span></button>
+          </div>
+          <div class="home-start">
+            <button id="btn-have-backup" class="btn-line"><i data-icon="restart"></i><span>I have a backup</span></button>
+            <button id="btn-skip-lesson" class="btn-line"><span>Skip the first drive</span></button>
+          </div>
         </div>
         <nav class="home-nav">
           <button id="btn-worlds"><i data-icon="globe"></i><b>Worlds</b><small id="home-worlds"></small></button>
@@ -145,6 +158,36 @@
       <section id="screen-profiles" class="screen screen-dim screen-profiles" hidden>
         <h2 id="profiles-title">Who's playing?</h2>
         <div class="profile-row" id="profile-row"></div>
+      </section>
+
+      <!-- A first vehicle, after the first drive -->
+      <section id="screen-firstcar" class="screen screen-dim screen-firstcar" hidden>
+        <small>First drive done</small>
+        <h2>Choose your prize</h2>
+        <div class="offer-row" id="firstcar-row"></div>
+      </section>
+
+      <!-- Bring back a backup -->
+      <section id="screen-restore" class="screen screen-dim screen-restore" hidden>
+        <div class="panel restore" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+          <button id="restore-close" class="g-btn gate-x" aria-label="Close"><i data-icon="close"></i></button>
+          <h2 id="restore-title">Restore a backup</h2>
+          <div id="restore-pick">
+            <p class="note">Open the backup file, or paste the backup text.</p>
+            <div class="row-inline">
+              <button id="restore-file" class="btn-line"><i data-icon="download"></i><span>Open file</span></button>
+              <input id="restore-input" type="file" accept=".txt,text/plain" hidden />
+              <textarea id="restore-text" rows="2" placeholder="Paste here" aria-label="Backup text" spellcheck="false" autocomplete="off"></textarea>
+            </div>
+          </div>
+          <p class="restore-error" id="restore-error" role="alert"></p>
+          <div id="restore-found" hidden>
+            <p class="note" id="restore-date"></p>
+            <ul class="restore-players" id="restore-players"></ul>
+            <p class="note" id="restore-warn"></p>
+            <button id="restore-go" class="btn-main"><i data-icon="check"></i><span>Restore</span></button>
+          </div>
+        </div>
       </section>
 
       <!-- Worlds: events and quick races -->
@@ -333,7 +376,20 @@
               <h3>Players</h3>
               <p class="note">Each player has their own vehicles, stars and trophies. <b>Little Driver</b> keeps the car on the road, rescues it when stuck, skips knockout races and makes rivals easier. Removing a player deletes their progress.</p>
               <div class="gu-profiles" id="gu-profiles"></div>
-              <button id="gu-races" class="btn-line"><i data-icon="flag"></i><span>Classic career: full race list</span></button>
+              <div class="row-inline">
+                <button id="gu-lesson" class="btn-line"><i data-icon="wheel"></i><span>First drive</span></button>
+                <button id="gu-races" class="btn-line"><i data-icon="flag"></i><span>Classic career</span></button>
+              </div>
+            </section>
+            <section>
+              <h3>Backup</h3>
+              <p class="note" id="backup-text"></p>
+              <div class="row-inline">
+                <button id="backup-save" class="btn-line"><i data-icon="download"></i><span>Save backup</span></button>
+                <button id="backup-copy" class="btn-line"><span>Copy as text</span></button>
+                <button id="backup-restore" class="btn-line"><span>Restore</span></button>
+              </div>
+              <button id="backup-undo" class="btn-line" hidden><i data-icon="undo"></i><span>Undo last restore</span></button>
             </section>
             <section>
               <h3>Controls</h3>
@@ -373,6 +429,16 @@
               </div>
               <label class="toggle-row"><input type="checkbox" data-setting="reduceEffects" /> <span>Reduce effects (shake, slow motion, speed lines)</span></label>
               <label class="toggle-row"><input type="checkbox" data-setting="showFps" /> <span>Show FPS</span></label>
+            </section>
+            <section>
+              <h3>Performance log</h3>
+              <p class="note" id="log-text"></p>
+              <ul class="log-list" id="log-list"></ul>
+              <div class="row-inline">
+                <button id="log-share" class="btn-line"><i data-icon="share"></i><span>Share report</span></button>
+                <button id="log-clear" class="btn-line"><i data-icon="close"></i><span>Clear</span></button>
+              </div>
+              <button id="log-check" class="btn-line"><i data-icon="clock"></i><span>Check this device again</span></button>
             </section>
             <section>
               <h3>Playing offline</h3>

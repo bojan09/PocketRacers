@@ -240,6 +240,269 @@ if (section('tilt')) {
   await context.close();
 }
 
+// ------------------------------------------------- the very first start
+if (section('firstrun')) {
+  const start = async (graphics, reduced = {}) => {
+    const context = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, ...reduced });
+    await context.addInitScript((g) => {
+      if (localStorage.length) return;
+      localStorage.setItem('pocketracers.settings', JSON.stringify({ v: 1, data: { graphics: g } }));
+    }, graphics);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    await page.goto(base);
+    await page.waitForFunction(() => window.__pocketRacers);
+    return { context, page, errors };
+  };
+  /** Drive the lesson at once, doing what the prompts say (or nothing). */
+  const learn = (page, obey = true) =>
+    page.evaluate((obey) => {
+      const G = window.__pocketRacers;
+      const L = G.race;
+      const { loop, input } = G;
+      loop.stop();
+      const read = input.read;
+      input.read = () => {
+        const v = L.view;
+        const i = { steer: 0, analog: false, throttle: 1, brake: 0, nitro: false };
+        if (!obey || v.praise > 0) return i;
+        if (v.step === 'steer') i.steer = v.left ? 1 : -1;
+        else if (v.step !== 'drift') i.nitro = true;
+        else if (v.now) Object.assign(i, { steer: v.dir, brake: L.held ? 0 : 1, throttle: L.held ? 1 : 0 });
+        return i;
+      };
+      const texts = new Set();
+      for (let n = 0; n < 12000 && !L.results; n++) {
+        loop.update(1 / 120);
+        if (n % 60 === 0) {
+          loop.render(1, 1 / 60, 1 / 60);
+          texts.add(document.getElementById('lesson-title').textContent);
+        }
+      }
+      input.read = read;
+      loop.start();
+      return { done: L.results?.done, time: L.clock, texts: [...texts] };
+    }, obey);
+
+  const { context, page, errors } = await start('low');
+  await check('a new player sees one big button and drives at once', async () => {
+    assert.equal(await page.evaluate(() => window.__pocketRacers.mode), 'title');
+    assert.ok(await page.isVisible('#btn-races'));
+    assert.ok(await page.isVisible('#btn-have-backup'));
+    assert.ok(await page.isHidden('#btn-worlds'));
+    if (shots) await page.screenshot({ path: `${shots}/first-welcome.png` });
+    await page.click('#btn-races');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    assert.ok(await page.isVisible('#lesson'));
+    assert.match(await page.textContent('#lesson-text'), /arrows: left/);
+    assert.ok(await page.$('.ctl-steer[data-control=left].teach'));
+    if (shots) await page.screenshot({ path: `${shots}/first-steer.png` });
+  });
+  await check('pause, restart and leave work during the first drive', async () => {
+    await page.click('#btn-pause');
+    await page.click('#btn-restart');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving' && window.__pocketRacers.race.clock < 2);
+    await page.click('#btn-pause');
+    await page.click('#btn-menu');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
+    assert.ok(await page.isVisible('#btn-have-backup'));
+  });
+  await check('steer, nitro, drift and takedown are taught in under a minute', async () => {
+    await page.click('#btn-races');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    const r = await learn(page);
+    assert.deepEqual(r.done, ['steer', 'nitro', 'drift', 'takedown']);
+    assert.deepEqual(r.texts, ['Steer', 'Nitro', 'Drift', 'Takedown']);
+    assert.ok(r.time < 60, `${r.time} s`);
+  });
+  await check('it wins a vehicle, which belongs to the player who is then made', async () => {
+    await page.waitForSelector('#screen-firstcar:not([hidden])');
+    assert.equal(await page.$$eval('.offer', (o) => o.length), 3);
+    await page.click('[data-offer=duneflea]');
+    await page.click('[data-profile=lion]');
+    await page.click('[data-skill=racer]');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'title');
+    const s = () =>
+      page.evaluate(() => {
+        const G = window.__pocketRacers;
+        return { list: G.profiles.list, car: G.garage.selected, credits: G.progress.points, trophies: G.achievements.count, km: G.achievements.state.stats?.km || 0, assist: G.session.assist };
+      });
+    assert.deepEqual(await s(), { list: ['lion'], car: 'duneflea', credits: 500, trophies: 0, km: 0, assist: false });
+    assert.ok(await page.isVisible('#btn-worlds'));
+    assert.ok(await page.isHidden('#btn-lesson'), 'the prize is offered once');
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    assert.equal((await s()).car, 'duneflea');
+  });
+  await check('Play then starts the first race', async () => {
+    await page.click('#btn-races');
+    await page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    assert.equal(await page.evaluate(() => window.__pocketRacers.race.entrants.length), 6);
+    assert.ok(await page.isHidden('#lesson'));
+    assert.equal(await page.$('.teach'), null);
+  });
+  await check('no console errors (first start)', async () => assert.deepEqual(errors, []));
+  await context.close();
+
+  const b = await start('auto');
+  await check('Auto graphics times the device once, before the first drive', async () => {
+    await b.page.click('#btn-races');
+    await b.page.waitForFunction(() => document.getElementById('loading-title').textContent === 'Checking your device');
+    await b.page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    const s = await b.page.evaluate(() => {
+      const { settings, blackbox } = window.__pocketRacers;
+      return { check: settings.speedCheck, tier: settings.autoTier, text: blackbox.speed.text };
+    });
+    assert.equal(s.check, 1);
+    assert.match(s.text, new RegExp(`high [\\d.]+ ms.*chose ${s.tier}`));
+  });
+  await check('the first drive can be skipped and is offered again on the home screen', async () => {
+    await b.page.click('#lesson-skip');
+    await b.page.click('[data-profile=frog]');
+    await b.page.click('[data-skill=little]');
+    await b.page.waitForFunction(() => window.__pocketRacers.mode === 'title');
+    await b.page.evaluate(() => (document.getElementById('loading-title').textContent = ''));
+    await b.page.click('#btn-lesson');
+    await b.page.waitForFunction(() => window.__pocketRacers.mode === 'driving');
+    assert.notEqual(await b.page.textContent('#loading-title'), 'Checking your device');
+  });
+  await check('someone who only watches still gets through and gets the vehicle', async () => {
+    const r = await learn(b.page, false);
+    assert.ok(r.time < 90, `${r.time} s`);
+    await b.page.waitForSelector('#screen-firstcar:not([hidden])');
+    await b.page.click('[data-offer=hachi]');
+    await b.page.waitForFunction(() => window.__pocketRacers.mode === 'title');
+    assert.ok(await b.page.evaluate(() => window.__pocketRacers.garage.owns('hachi')));
+    assert.deepEqual(b.errors, []);
+  });
+  await b.context.close();
+}
+
+// ---------------------------------------------- performance log + backup
+if (section('backup')) {
+  const { context, page, errors } = await open({ width: 844, height: 390 }, '', 'low', { scale: 1, seed: { progress: { points: 4321 }, player: { xp: 6000 }, garage: { owned: ['zippy', 'lynx'], selected: 'lynx' } } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => (navigator.share = undefined));
+  await page.reload();
+  await page.waitForFunction(() => window.__pocketRacers);
+  await check('a drive shows up in the performance log', async () => {
+    await drive(page);
+    await page.evaluate(() => {
+      // Ten seconds of steady frames, then an error in the game.
+      const G = window.__pocketRacers;
+      for (let i = 0; i < 600; i++) G.blackbox.frame(1000 / 60, 5);
+      G.blackbox.frame(180, 5);
+      setTimeout(() => {
+        throw new Error('A made-up problem');
+      });
+    });
+    await page.waitForFunction(() => window.__pocketRacers.blackbox.errors.length === 1);
+    assert.equal(errors.pop(), 'A made-up problem');
+    await home(page);
+    await grownup(page);
+    assert.match(await page.textContent('#log-text'), /Last drive: \d+ frames per second/);
+    const rows = await page.$$eval('#log-list li', (l) => l.map((x) => x.textContent));
+    assert.equal(rows.length, 2);
+    assert.match(rows[0], /Sunny Valley/);
+    assert.match(rows[1], /A made-up problem/);
+    if (shots) await page.screenshot({ path: `${shots}/settings-log.png` });
+  });
+  await check('the report can be copied and says what the device is', async () => {
+    await page.click('#log-share');
+    await page.waitForFunction(() => document.getElementById('log-share').textContent.includes('Copied'));
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(text, /Pocket Racers performance report[\s\S]+Browser: Mozilla[\s\S]+Graphics: .+WebGL[\s\S]+sunny-valley · free drive[\s\S]+A made-up problem/);
+  });
+  await check('a game that dies while driving is noticed at the next start', async () => {
+    await page.click('#grownup-done');
+    await drive(page);
+    await page.evaluate(() => {
+      // As if the browser had killed the page: no goodbye.
+      const { blackbox } = window.__pocketRacers;
+      for (let i = 0; i < 700; i++) blackbox.frame(1000 / 60, 5);
+      blackbox.write = () => {};
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__pocketRacers);
+    const run = await page.evaluate(() => window.__pocketRacers.blackbox.runs[0]);
+    assert.equal(run.crash, true);
+    assert.ok(run.s >= 5);
+  });
+  let code = '';
+  let had = 0; // credits in the backup (a trophy or level may have paid some since the seed)
+  await check('a backup is made as a file and as text', async () => {
+    await grownup(page);
+    assert.match(await page.textContent('#backup-text'), /No backup yet/);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => matchMedia('(pointer: coarse)').matches && (navigator.canShare = undefined)).then(() => page.click('#backup-save'))]);
+    assert.match(file.suggestedFilename(), /^pocket-racers-\d{4}-\d\d-\d\d\.txt$/);
+    await page.click('#backup-copy');
+    await page.waitForFunction(() => document.getElementById('backup-text').textContent.startsWith('Copied'));
+    code = await page.evaluate(() => navigator.clipboard.readText());
+    had = await page.evaluate(() => window.__pocketRacers.progress.points);
+    assert.ok(had >= 4321);
+    assert.match(code, /^PR1\./);
+    assert.ok(code.length < 6000, `${code.length} characters`);
+    await page.click('#grownup-done');
+    await grownup(page);
+    assert.match(await page.textContent('#backup-text'), /Last backup:/);
+  });
+  await check('no console errors (log and backup)', async () => assert.deepEqual(errors, []));
+  await context.close();
+
+  // Another device, where somebody new just started.
+  const two = await browser.newContext({ viewport: { width: 667, height: 375 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const p2 = await two.newPage();
+  const errors2 = [];
+  p2.on('pageerror', (e) => errors2.push(e.message));
+  await p2.goto(base);
+  await p2.waitForFunction(() => window.__pocketRacers);
+  const who = () =>
+    p2.evaluate(() => {
+      const G = window.__pocketRacers;
+      return [G.profiles.list.join(), G.progress.points, G.garage.selected, G.mode];
+    });
+  await check('a new device takes over a backup before the first drive', async () => {
+    await p2.click('#btn-have-backup');
+    await p2.fill('#restore-text', 'nonsense');
+    await p2.waitForFunction(() => document.getElementById('restore-error').textContent.includes('not a Pocket Racers backup'));
+    await p2.fill('#restore-text', code.slice(0, 200));
+    await p2.waitForTimeout(400);
+    assert.ok(await p2.isHidden('#restore-found'));
+    await p2.setInputFiles('#restore-input', { name: 'pocket-racers.txt', mimeType: 'text/plain', buffer: Buffer.from(`Pocket Racers backup\n\n${code}\n`) });
+    await p2.waitForSelector('#restore-found:not([hidden])');
+    assert.ok((await p2.textContent('#restore-players')).includes(`${had.toLocaleString('en-US')} credits · `));
+    if (shots) await p2.screenshot({ path: `${shots}/restore.png` });
+    await Promise.all([p2.waitForNavigation(), p2.click('#restore-go')]);
+    await p2.waitForFunction(() => window.__pocketRacers);
+    assert.deepEqual(await who(), ['fox', had, 'lynx', 'title']);
+  });
+  await check('restoring over existing players asks twice and can be undone', async () => {
+    await p2.evaluate(() => {
+      const G = window.__pocketRacers;
+      G.progress.add(1000);
+      G.progress.save();
+    });
+    await grownup(p2);
+    await p2.click('#backup-restore');
+    await p2.fill('#restore-text', code);
+    await p2.waitForSelector('#restore-found:not([hidden])');
+    await p2.click('#restore-go');
+    assert.equal(await p2.textContent('#restore-go'), 'Tap again to replace');
+    await Promise.all([p2.waitForNavigation(), p2.click('#restore-go')]);
+    await p2.waitForFunction(() => window.__pocketRacers);
+    assert.equal((await who())[1], had);
+    await grownup(p2);
+    await p2.click('#backup-undo');
+    await Promise.all([p2.waitForNavigation(), p2.click('#backup-undo')]);
+    await p2.waitForFunction(() => window.__pocketRacers);
+    assert.equal((await who())[1], had + 1000);
+    assert.deepEqual(errors2, []);
+  });
+  await two.close();
+}
+
 // ------------------------------------------------------ players + lock
 if (section('players')) {
   // An older save (from before profiles) becomes 🦊's; 🐼 is added fresh.
