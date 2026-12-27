@@ -21,6 +21,7 @@ export class TouchControls {
     this.wheelRect = null;
     this.pointers = new Map();
     this.state = { left: false, right: false, gas: false, brake: false, nitro: false, wheel: 0, wheelActive: false };
+    this.tapped = false; // nitro went down since it was last read, however short
     this.wheelAngle = 0; // degrees
     this.fullLock = 120; // degrees of wheel rotation for full steering
     this.enabled = false;
@@ -145,6 +146,7 @@ export class TouchControls {
       }
       if (this.state[name] !== down) {
         this.state[name] = down;
+        if (down && name === 'nitro') this.tapped = true;
         for (const t of this.targets) if (t.name === name) t.el.classList.toggle('pressed', down);
       }
     }
@@ -161,5 +163,6 @@ export class TouchControls {
     this.pointers.clear();
     this.releaseWheel();
     this.sync();
+    this.tapped = false;
   }
 }

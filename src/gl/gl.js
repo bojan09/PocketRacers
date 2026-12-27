@@ -269,6 +269,7 @@ uniform vec4 uWrapBox; // nose z, length, height, half width
 uniform vec2 uWrapOn; // wrap present, ride height
 uniform vec4 uFinish; // gloss, metal, colour shift, inner glow
 uniform vec3 uNeon;
+uniform vec2 uSiren; // how bright the two groups of flashing lamps are
 #endif
 
 vec3 skyColour(vec3 d) {
@@ -399,7 +400,9 @@ void main() {
 #ifdef CAR
   col += base * inner;
   // Neon strips take their colour from the car (it may pulse).
-  col = mix(col, (vMat.y > 0.2 && vMat.y < 0.3 ? uNeon : vColor.rgb) * 1.25, vColor.a);
+  float glow = vColor.a;
+  if (vMat.y > 0.05 && vMat.y < 0.2) glow *= vMat.y < 0.125 ? uSiren.x : uSiren.y;
+  col = mix(col, (vMat.y > 0.2 && vMat.y < 0.3 ? uNeon : vColor.rgb) * 1.25, glow);
 #else
   vec3 lit = vColor.rgb * 1.25;
   if (uWater > 1.5) {

@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Pocket Racers" />
-    <meta name="description" content="Pocket Racers: arcade racing with 171 vehicles, 10 worlds and takedowns. Free, no ads, works offline." />
+    <meta name="description" content="Pocket Racers: arcade racing with 175 vehicles, 10 worlds and takedowns. Free, no ads, works offline." />
     <title>Pocket Racers</title>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
@@ -55,6 +55,7 @@
           <div class="goal-bar"><i id="goal-fill"></i></div>
           <div class="goal-marks" id="goal-marks"></div>
         </div>
+        <div class="hud-jobs" id="hud-jobs" hidden></div>
         <div class="lesson" id="lesson" aria-live="polite" hidden>
           <div class="lesson-dots" id="lesson-dots" aria-hidden="true"></div>
           <b id="lesson-title"></b>
@@ -113,6 +114,7 @@
           <div class="ctl ctl-nitro" data-control="nitro" aria-label="Nitro">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
             <span>NITRO</span>
+            <b class="job-act" id="job-act" aria-hidden="true"></b>
             <i class="super-meter" aria-hidden="true"><b></b></i>
           </div>
           <div class="pedals">
@@ -163,6 +165,12 @@
         <button id="kid-grownup" class="g-btn" aria-label="Settings (grown-ups)"><i data-icon="gear"></i></button>
         <button id="kid-play" class="kid-play" aria-label="Play"><i data-icon="play"></i></button>
         <nav class="kid-nav" id="kid-nav"></nav>
+      </section>
+
+      <!-- Little Driver: pick a rescue vehicle -->
+      <section id="screen-rescue" class="screen screen-rescue" hidden>
+        <button id="rescue-back" class="kid-small" aria-label="Home"><i data-icon="home"></i></button>
+        <nav class="kid-nav" id="rescue-nav"></nav>
       </section>
 
       <!-- Who's playing? -->

@@ -15,6 +15,8 @@ import { buildTrack3D } from './world/track3d.js';
 import { DrivingSession, SPEED_TO_KMH } from './sim/session.js';
 import { createRun, stuntVariant, lessonVariant } from './sim/challenge.js';
 import { Lesson, LESSON_TRACK } from './sim/lesson.js';
+import { Rescue, PER_RUN } from './sim/rescue.js';
+import { RESCUER_BY_ID, RESCUE_TRACKS, RESCUE_PRIZE, PATIENTS, BROKEN_CARS, RUNAWAYS, FIRES } from './data/rescue.js';
 import { GhostRecorder, GhostPlayer } from './sim/ghost.js';
 import { OpenWorld } from './world/openWorld.js';
 import { FreeSession } from './sim/freeDrive.js';
@@ -38,7 +40,7 @@ import { Daily } from './core/daily.js';
 import { Ghosts } from './core/ghosts.js';
 import { Campaign, quickEvent } from './core/campaign.js';
 import { ResultsScreen, RewardScreen } from './ui/raceScreens.js';
-import { KidHome, KidResults } from './ui/kidScreens.js';
+import { KidHome, KidResults, RescueScreen } from './ui/kidScreens.js';
 import { CHAT, NOW, wordFor } from './audio/voice.js';
 import { narrate } from './audio/narrator.js';
 import { WorldsScreen, EventsScreen, CLASSIC } from './ui/worldsScreen.js';
@@ -118,7 +120,7 @@ const campaign = new Campaign({ career, records, player, progress, daily, achiev
 // The last few built maps are kept, so switching back is instant.
 const builtTracks = new Map();
 /** Versions of a map, by the part of its key after '#'. */
-const VARIANTS = { stunt: stuntVariant, lesson: lessonVariant, halloween: (def) => dressTrack(def, 'halloween'), winter: (def) => dressTrack(def, 'winter') };
+const VARIANTS = { stunt: stuntVariant, lesson: lessonVariant, rescue: lessonVariant, halloween: (def) => dressTrack(def, 'halloween'), winter: (def) => dressTrack(def, 'winter') };
 function getTrack(key) {
   const [id, variant] = key.split('#');
   const T = builtTracks.get(key) || buildTrack3D(variant ? VARIANTS[variant](TRACK_BY_ID[id]) : TRACK_BY_ID[id]);
@@ -413,6 +415,7 @@ function leaveRun() {
     roam = null;
   }
   if (race) {
+    if (race instanceof Rescue) applyPlayer();
     if (race instanceof Lesson) {
       lessonCard.hide();
       applyPlayer();
@@ -617,6 +620,54 @@ async function startLesson() {
   }
 }
 
+let rescueTrack = -1;
+/** Three small jobs with a rescue vehicle, on one of the easy maps. */
+async function startRescue(id) {
+  if (starting) return;
+  starting = true;
+  try {
+    audio.unlock();
+    const tilt = settings.controlScheme === 'tilt' ? chooseScheme('tilt') : null;
+    if (!['driving', 'paused', 'results', 'loading'].includes(mode)) origin = mode;
+    leaveRun();
+    clearScreens();
+    mode = 'loading';
+    const { job } = RESCUER_BY_ID[id];
+    // Stay on a map for two rescues, then on to the next: less waiting.
+    if (rescueTrack < 0) rescueTrack = Math.floor(Math.random() * RESCUE_TRACKS.length) * 2;
+    const where = RESCUE_TRACKS[(rescueTrack++ >> 1) % RESCUE_TRACKS.length];
+    useVehicle(id, false);
+    blackbox.start({ where, mode: `rescue: ${job}`, car: id, q: graphicsNow() });
+    await loadTrack(`${where}#rescue`, { title: 'Rescue' });
+    await tilt;
+    session.assist = true;
+    const pick = (list) => list.slice().sort(() => Math.random() - 0.5).slice(0, PER_RUN);
+    const cars = job === 'tow' ? pick(BROKEN_CARS) : job === 'chase' ? pick(RUNAWAYS) : [];
+    race = new Rescue(session, { job, cars: cars.map((c) => makeVehicle(c)), whom: job === 'fire' ? pick(FIRES) : pick(PATIENTS) });
+    renderer.setRacers(session.racers);
+    hud.setRace(race);
+    achievements.visitMap(where);
+    await checkSpeed(where);
+    audio.scene('race', TRACK_BY_ID[where]);
+    showDriving();
+    audio.siren(car.siren);
+  } finally {
+    starting = false;
+  }
+}
+
+/** Every rescue ends well: three stars, and back to who needs help next. */
+function finishRescue() {
+  campaign.grant(RESCUE_PRIZE);
+  saveAll();
+  clearScreens();
+  mode = 'results';
+  audio.scene('results');
+  audio.ui('win');
+  kidResults.show({ profile: profiles.current, stars: 3, car: { id: car.id, stamps: garage.owns(car.id) && stampsOf(player.stamps, car.id), gold: garage.owns(car.id) && garage.custom(car.id).finish === 'gold' } });
+  audio.voice.say('hero');
+}
+
 /** The first drive is over: pick a vehicle, or just carry on. */
 function finishLesson() {
   if (player.feats.lesson || !firstCarScreen.offers().length) {
@@ -650,6 +701,10 @@ function showResults() {
   if (!race?.results) return;
   if (race instanceof Lesson) {
     finishLesson();
+    return;
+  }
+  if (race instanceof Rescue) {
+    finishRescue();
     return;
   }
   keepSaves();
@@ -723,10 +778,15 @@ resultsScreen.onClose = () => (badgesScreen.inline = null);
 const kidResults = new KidResults({
   sound,
   onNext: () => {
+    if (race instanceof Rescue) {
+      leaveToOrigin();
+      if ($('screen-reward').hidden) audio.voice.say('help');
+      return;
+    }
     const e = next?.event || raceEvent;
     showRewards(() => startEvent(e));
   },
-  onLeave: () => leaveToOrigin(),
+  onLeave: () => (race instanceof Rescue ? toTitle() : leaveToOrigin()),
 });
 
 /** Drive a track with no rules. */
@@ -950,8 +1010,21 @@ const kidHome = new KidHome({
       go('maps');
       audio.voice.say('explore');
     }, true),
+    rescue: opener(openRescue, true),
     cars: opener(openGarage),
   },
+});
+function openRescue() {
+  go('rescue');
+  audio.voice.say('help');
+}
+const rescueScreen = new RescueScreen({
+  sound,
+  onPick: (id) => {
+    sound('open');
+    startRescue(id);
+  },
+  onBack: () => toTitle(),
 });
 
 const titleScreen = {
@@ -997,6 +1070,7 @@ const menus = {
   title: titleScreen,
   profiles: profilesScreen,
   maps: mapsScreen,
+  rescue: rescueScreen,
   garage: garageScreen,
   worlds: worldsScreen,
   today: todayScreen,
@@ -1193,6 +1267,7 @@ on('btn-menu', () => leaveToOrigin());
 on('btn-restart', () => {
   if (race) {
     if (race instanceof Lesson) startLesson();
+    else if (race instanceof Rescue) startRescue(car.id);
     else startEvent(raceEvent);
     return;
   }
@@ -1245,6 +1320,7 @@ on('btn-go-home', () => {
 function honk() {
   if (mode !== 'driving' || !active().honk()) return;
   audio.honk(car);
+  if (car.siren) renderer.sirenFor(3);
   hud.replay($('btn-honk'), 'honking');
 }
 $('btn-honk').addEventListener('pointerdown', (e) => {
@@ -1446,7 +1522,7 @@ if (params.has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
 window.__pocketRacers = {
-  blackbox, startLesson, backupPanel, showResults, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
+  blackbox, startLesson, startRescue, backupPanel, showResults, player, session, audio, makeVehicle, enterWorld, explore, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, records, daily, ghosts, campaign, vault, profiles, gate, startEvent, startRoam, startCup, nextEvent, loadTrack, quickEvent, go, toTitle, eventOfTheDay, CUP_BY_ID,
   get minimap() { return openHud.minimap; },
   get free() { return free; },
   get worldMode() { return worldMode; },

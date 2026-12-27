@@ -22,6 +22,15 @@ const HORNS = {
   car: { notes: [[392, 494]] },
 };
 const HORN_OF = { truck: 'truck', rig: 'truck', bus: 'truck', tractor: 'heavy', monster: 'heavy', pickup: 'heavy', offroad: 'heavy', bike: 'bike', city: 'bike', vintage: 'vintage', classic: 'vintage', race: 'hyper', hypercar: 'hyper', concept: 'hyper', experimental: 'hyper', oddball: 'odd' };
+/**
+ * Sirens: [seconds, from Hz, to Hz] glides, softened so that they can be heard
+ * a hundred times a day. 'amber' vehicles beep instead.
+ */
+const SIRENS = {
+  police: [[0.55, 520, 980], [0.55, 980, 520], [0.55, 520, 980], [0.55, 980, 520], [0.18, 620, 1050], [0.18, 620, 1050], [0.18, 620, 1050], [0.3, 1050, 620]],
+  ambulance: [[0.42, 587, 587], [0.42, 440, 440], [0.42, 587, 587], [0.42, 440, 440], [0.42, 587, 587], [0.5, 440, 440]],
+  fire: [[0.5, 392, 392], [0.5, 523, 523], [0.5, 392, 392], [0.5, 523, 523], [0.35, 392, 392], [0.6, 523, 523]],
+};
 const MENU_MUSIC = 0.8;
 const PAUSED_MUSIC = 0.4;
 /** The classic circuits borrow the songs and places that suit them. */
@@ -423,6 +432,8 @@ export class GameAudio {
         return this.ui('lose');
       case 'finish':
         return e.challenge ? this.ui('done') : e.place <= 3 ? this.fanfare(e.place) : this.ui('done');
+      case 'job':
+        return this.job(e);
       case 'takedown':
         return this.crash(e.racer);
       case 'score':
@@ -551,9 +562,67 @@ export class GameAudio {
     n.stop(t + 0.52);
   }
 
+  /** A siren, once through; does nothing while one is still going. */
+  siren(kind) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ac = this.ctx;
+    if (ac.currentTime < (this.sirenEnd || 0)) return;
+    if (!SIRENS[kind]) {
+      // Beep, beep, beep: something big is moving.
+      for (let i = 0; i < 4; i++) setTimeout(() => this.beep(880, 0.22, 0.07), i * 420);
+      this.sirenEnd = ac.currentTime + 1.8;
+      return;
+    }
+    const out = ac.createGain();
+    const soft = ac.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 1900;
+    soft.connect(out).connect(this.master);
+    const reeds = [1, 1.006].map((k) => {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.connect(soft);
+      return [o, k];
+    });
+    const start = ac.currentTime + 0.02;
+    let t = start;
+    for (const [len, from, to] of SIRENS[kind]) {
+      for (const [o, k] of reeds) {
+        o.frequency.setValueAtTime(from * k, t);
+        if (to !== from) o.frequency.linearRampToValueAtTime(to * k, t + len);
+      }
+      t += len;
+    }
+    out.gain.setValueAtTime(0.0001, start);
+    out.gain.exponentialRampToValueAtTime(0.055, start + 0.06);
+    out.gain.setValueAtTime(0.055, t - 0.25);
+    out.gain.exponentialRampToValueAtTime(0.0005, t);
+    for (const [o] of reeds) {
+      o.start(start);
+      o.stop(t + 0.02);
+    }
+    this.sirenEnd = t;
+  }
+
+  /** Something done at a rescue: water, a hug, the winch, the bucket. */
+  job(e) {
+    const step = Math.round((1 - (e.left ?? 1)) * 8);
+    if (e.at === 'ok' || e.at === 'fixed') return this.ui('buy');
+    if (e.at !== 'press') return undefined;
+    if (e.job === 'fire') return this.whoosh(2600, 1500, 0.5, 0.3);
+    if (e.job === 'care') return this.blip(660, step + 1);
+    if (e.job === 'tow') return this.beep(300 + step * 40, 0.09, 0.09);
+    this.whoosh(500, 180, 0.35, 0.35);
+    return this.thump(0.7);
+  }
+
   /** Car horn: two detuned reeds per note, different for each family. */
   honk(car) {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    if (car.siren) {
+      this.siren(car.siren);
+      return;
+    }
     const ac = this.ctx;
     const horn = HORNS[HORN_OF[car.family] || 'car'];
     const len = horn.len || 0.42;

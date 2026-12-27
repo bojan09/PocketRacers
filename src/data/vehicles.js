@@ -17,6 +17,11 @@ const UNITS_PER_METRE = 240;
 const P = (body, accent, stripe, rim) => ({ body, accent, stripe, rim });
 
 export const ORIGINALS = [
+  // ----------------------------------------------------------- rescue
+  { id: 'patrol', name: 'Captain Beep', family: 'rescue', price: 0, siren: 'police', opts: { kind: 'police' }, tweak: { maxSpeed: 12400, accel: 5700, grip: 10.5 }, paint: P('#f4f6fa', '#1d4ed8', '#1d4ed8', '#c9d3de'), livery: 'side', stickers: { stDoor: 'star' } },
+  { id: 'mercy', name: 'Doctor Dash', family: 'rescue', price: 0, siren: 'ambulance', opts: { kind: 'ambulance' }, tweak: { maxSpeed: 11800 }, paint: P('#f8fafc', '#ff4d5e', '#ff4d5e', '#c9d3de'), livery: 'clean', stickers: { stRear: 'heart' } },
+  { id: 'hooky', name: 'Hooky', family: 'rescue', price: 0, siren: 'amber', opts: { kind: 'tow' }, tweak: { maxSpeed: 11000, accel: 5000 }, paint: P('#ff8c42', '#2b6fd6', '#ffffff', '#f4f6fa'), livery: 'clean' },
+  { id: 'scoop', name: 'Big Scoop', family: 'rescue', price: 0, siren: 'amber', opts: { kind: 'digger' }, tweak: { maxSpeed: 10000, accel: 4800, offroadTop: 0.85, offroadGrip: 0.95 }, paint: P('#ffbe0b', '#3a3f4b', '#1b1f3b', '#3a3f4b'), livery: 'clean' },
   // ------------------------------------------------------------- race
   { id: 'bolt', name: 'Bolt R', family: 'race', price: 9000, paint: P('#06d6a0', '#1b1f3b', '#ffffff', '#1b1f3b'), livery: 'racing' },
   { id: 'rocket', name: 'Rocket Junior', family: 'race', price: 6000, opts: { formula: true }, scale: [0.94, 0.95, 0.94], tweak: { maxSpeed: 13400, accel: 6000 }, paint: P('#4cc9f0', '#ffd23f', '#ffffff', '#1b1f3b'), livery: 'racing' },
@@ -75,7 +80,7 @@ export const ORIGINALS = [
   // ------------------------------------------------------------ truck
   { id: 'flatline', name: 'Flatline', family: 'truck', price: 6500, opts: { cargo: 'flatbed' }, tweak: { maxSpeed: 10200 }, paint: P('#2b6fd6', '#3a3f4b', '#ffd23f', '#c9d3de'), livery: 'clean' },
   { id: 'nordhaul', name: 'Nordhaul 500', family: 'truck', price: 7000, paint: P('#d7263d', '#f4f6fa', '#1b1f3b', '#c9d3de'), livery: 'clean' },
-  { id: 'firetruck', name: 'Fire Hero', family: 'truck', price: 6000, opts: { cargo: 'fire' }, tweak: { maxSpeed: 10600 }, paint: P('#e63946', '#e63946', '#f4f6fa', '#c9d3de'), livery: 'clean' },
+  { id: 'firetruck', name: 'Fire Hero', family: 'truck', price: 0, siren: 'fire', opts: { cargo: 'fire' }, tweak: { maxSpeed: 10600 }, paint: P('#e63946', '#e63946', '#f4f6fa', '#c9d3de'), livery: 'clean' },
   { id: 'mixer', name: 'Mix Master', family: 'truck', price: 5500, opts: { cargo: 'mixer' }, paint: P('#ffd23f', '#f4f6fa', '#ff8c42', '#1b1f3b'), livery: 'clean' },
   { id: 'rockhauler', name: 'Rock Hauler', family: 'truck', price: 7500, opts: { cargo: 'tipper' }, tweak: { accel: 3600 }, paint: P('#ffbe0b', '#ff8c42', '#1b1f3b', '#1b1f3b'), livery: 'clean' },
   { id: 'tankmaster', name: 'Tankmaster', family: 'truck', price: 8000, opts: { cargo: 'tanker' }, paint: P('#f4f6fa', '#c9d3de', '#ff4d5e', '#c9d3de'), livery: 'clean' },
@@ -175,7 +180,7 @@ export function resolveLook(v, custom = {}) {
     num: custom.num ?? defaultNumber(v),
     numStyle: or('numStyle'),
   };
-  for (const k of ['stDoor', 'stRear', 'stHood', 'stRoof']) look[k] = custom[k] || 'none';
+  for (const k of ['stDoor', 'stRear', 'stHood', 'stRoof']) look[k] = custom[k] || v.stickers?.[k] || 'none';
   if (look.finish === 'gold') Object.assign(look, GOLD_PAINT);
   return look;
 }
@@ -240,6 +245,7 @@ export function makeVehicle(id, custom = {}, upgrades = {}) {
     name: v.name,
     family: v.family,
     engine: fam.engine,
+    siren: v.siren,
     camera: fam.camera * (v.scale ? v.scale[2] : 1),
     widthWorld: Math.round(halfWidth * 2 * UNITS_PER_METRE * 1.05),
     lengthWorld: Math.round(length * UNITS_PER_METRE * 0.94),

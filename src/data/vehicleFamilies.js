@@ -5,6 +5,7 @@
 // dozens of vehicles as data.
 
 import { FLEET_CLASSES } from './fleet.js';
+import { RESCUE_FAMILY } from './rescueFamily.js';
 
 // Base handling (sim units, 240 units = 1 m; lateral x normalised to the
 // road half-width). Families override what makes them feel different.
@@ -623,8 +624,9 @@ function truckCargo(kind) {
       { box: [0, 1.62, 1.15, 1.262, 0.06, 3.0], paint: 'stripe' },
       { box: [0.45, 3.32, 0.9, 0.04, 0.05, 3.2], paint: 'chrome', mirror: true },
       { cyl: [0, 3.3, 3.6, 0.35, 0.1, 'y'], paint: 'dark' },
-      { box: [0.62, 3.06, -4.0, 0.16, 0.05, 0.1], paint: [0.25, 0.55, 1], emissive: 0.9, mat: 'light', mirror: true },
-      { box: [0, 3.06, -4.0, 0.42, 0.04, 0.09], paint: [0.9, 0.15, 0.2], emissive: 0.9, mat: 'light' },
+      { box: [0.62, 3.1, -3.95, 0.24, 0.09, 0.13], paint: [0.12, 0.38, 1], emissive: 1, mat: 'sirenA', top: 0.86 },
+      { box: [-0.62, 3.1, -3.95, 0.24, 0.09, 0.13], paint: [0.12, 0.38, 1], emissive: 1, mat: 'sirenB', top: 0.86 },
+      { box: [0, 3.06, -3.95, 0.36, 0.05, 0.1], paint: 'dark' },
     ];
     for (let z = -2.1; z <= 3.9; z += 0.4) parts.push({ box: [0, 3.32, z, 0.45, 0.025, 0.025], paint: 'chrome' });
     for (const z of [-0.6, 0.6, 1.8, 3.0]) parts.push({ box: [1.255, 2.25, z, 0.008, 0.75, 0.012], paint: shadeRgb(0.75), mirror: true });
@@ -1160,9 +1162,11 @@ export const FAMILIES = {
       };
     },
   },
+
+  rescue: RESCUE_FAMILY,
 };
 
-export const FAMILY_ORDER = ['race', 'sports', 'muscle', 'hatch', 'jeep', 'suv', 'pickup', 'monster', 'truck', 'rig', 'bus', 'tractor', 'bike'];
+export const FAMILY_ORDER = ['rescue', 'race', 'sports', 'muscle', 'hatch', 'jeep', 'suv', 'pickup', 'monster', 'truck', 'rig', 'bus', 'tractor', 'bike'];
 
 /** Label, engine and camera of a family or fleet class. */
 export const familyInfo = (family) => FAMILIES[family] || FLEET_CLASSES[family];

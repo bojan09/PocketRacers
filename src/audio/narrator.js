@@ -3,6 +3,8 @@
 import { CHAT, NOW, SAID, wordForAnimal } from './voice.js';
 
 const COUNT = ['go', 'one', 'two', 'three'];
+/** The lines of a rescue job, by what is going on. */
+const JOB = { call: '', act: 'Act', ok: 'Ok', fixed: '' };
 const BIG_JUMP = 0.9; // seconds in the air
 
 /** Comment on a gameplay event, if there is anything to say. */
@@ -14,6 +16,8 @@ export function narrate(voice, e) {
       return voice.say('super', SAID);
     case 'animal':
       return !!e.first && voice.speak(wordForAnimal(e.id), SAID);
+    case 'job':
+      return e.at in JOB && voice.say(e.at === 'fixed' ? 'careOk' : e.job + JOB[e.at], SAID);
     case 'takedown':
       return voice.say('crash', CHAT);
     case 'score':

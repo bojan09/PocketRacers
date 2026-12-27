@@ -81,7 +81,8 @@ export class InputManager {
     }
     const brake = k.brake || t.brake;
     s.brake = brake ? 1 : 0;
-    s.nitro = k.nitro || t.nitro;
+    s.nitro = k.nitro || t.nitro || this.touch.tapped;
+    this.touch.tapped = false;
     s.throttle = brake ? 0 : this.autoAccelerate || k.gas || t.gas ? 1 : 0;
     return s;
   }

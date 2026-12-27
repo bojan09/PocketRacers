@@ -106,7 +106,7 @@ Headless Chromium with software rendering, in this repository's tests:
 - Unit tests: 262 of 262 pass.
 - Every world: six events listed, all three layouts raced with five rivals.
 - All ten modes, a full championship and Free Roam played to their results.
-- All 171 vehicles loaded, selected, drawn and driven.
+- All 175 vehicles loaded, selected, drawn and driven.
 - Offline: all packs downloaded, server stopped and network off, then the
   game started, opened every world and all 100 models, won a challenge,
   closed and reopened with the save intact.

@@ -42,6 +42,7 @@ import { kitPart } from '../data/looks.js';
 import { ModelStore } from './modelStore.js';
 import { windmillSails, starModel, MODEL_BUILDERS } from './models.js';
 import { MeshBuilder } from '../gl/meshBuilder.js';
+import { RescueScene } from './rescueScene.js';
 import { ANIMAL_MODELS } from './animals.js';
 import { ANIMALS } from '../data/animals.js';
 import { nitroColour } from '../data/vehicles.js';
@@ -65,6 +66,12 @@ const GOLD = [1, 0.82, 0.25];
 const BLACK = [0, 0, 0];
 const CREAM = [1, 1, 0.94];
 const NO_WRAP = [0, 1, 1, 1];
+const SIREN_OFF = [0.35, 0.35];
+const RED = [1, 0.12, 0.14];
+const BLUE = [0.12, 0.38, 1];
+const AMBER = [1, 0.55, 0.08];
+/** Colours of a siren's left and right lamps. */
+const SIREN_GLOW = { police: [RED, BLUE], ambulance: [RED, BLUE], fire: [BLUE, BLUE], amber: [AMBER, AMBER] };
 const NO_GRID = [0, 0, 0, 0];
 // Pack props that stand in for hazards of another name.
 const HAZARD_MODELS = { lavaspout: 'vent' };
@@ -201,6 +208,7 @@ export class Renderer3D {
     this.shake = 0;
     this.flash = 0;
     this.nitroFx = 0;
+    this.sirenUntil = 0;
     this.superFx = 0;
     this.overlayDirty = false;
     this.p3 = [0, 0, 0];
@@ -427,6 +435,7 @@ export class Renderer3D {
     m.bodyFar = up(cpu.bodyFar, cpu.bounds) || m.body;
     m.brake = up(cpu.brake, cpu.bounds);
     m.extras = up(cpu.extras, cpu.bounds);
+    m.arm = up(cpu.arm, cpu.bounds);
     m.wheelKinds = cpu.wheelKinds.map((k) => {
       const b = { center: [0, 0, 0], radius: k.radius };
       const near = up(k.near, b);
@@ -549,6 +558,48 @@ export class Renderer3D {
     this.ghostP = ghost;
   }
 
+  /**
+   * While a rescue vehicle works the camera steps aside and looks at the job;
+   * with a car on the hook it hangs further back.
+   */
+  jobView(run, f, dt) {
+    const at = run?.view.at;
+    const busy = run && run.job !== 'chase' && run.phase === 'racing' && (at === 'work' || (at === 'ok' && !run.towed));
+    const ease = (v, to, k) => v + (to - v) * (1 - Math.exp(-dt * k));
+    this.jobCam = run ? ease(this.jobCam || 0, busy ? 1 : 0, busy ? 2.4 : 1.6) : 0;
+    this.towCam = run ? ease(this.towCam || 0, run.towed ? 1 : 0, 1.6) : 0;
+    const { eye, target: tgt } = this;
+    if (this.towCam > 0.002) {
+      const back = 6.2 * this.towCam;
+      eye[0] -= this.camDir[0] * back;
+      eye[2] -= this.camDir[2] * back;
+      eye[1] += 1.5 * this.towCam;
+    }
+    const k = this.jobCam;
+    if (k < 0.002) return;
+    if (busy || !this.jobAt) {
+      const s = run.spot;
+      this.track.frame(s.z, s.x, this.frame2);
+      this.jobAt = this.frame2.pos.slice();
+      this.jobSide = s.x > 0.05 ? 1 : -1;
+    }
+    // The crane is at the back of the tow truck: look over it from behind.
+    const tow = run.job === 'tow';
+    const side = (tow ? -6.5 : -5) * this.jobSide * k;
+    const on = (tow ? -2 : 4.4) * k;
+    for (let i = 0; i < 3; i++) {
+      eye[i] += f.R[i] * side + f.T[i] * on;
+      tgt[i] += (this.jobAt[i] - tgt[i]) * 0.72 * k;
+    }
+    eye[1] += (tow ? 2 : 1.1) * k;
+    tgt[1] += 1.6 * k;
+  }
+
+  /** The arrow over whatever the player should go for. */
+  arrow() {
+    return (this.arrowMesh ||= uploadMesh(this.gl, markerArrow()));
+  }
+
   /** The next checkpoint gate, and an arrow over the car with the bounty. */
   drawRunMarks(session, fogFar) {
     const { run } = this;
@@ -556,7 +607,7 @@ export class Renderer3D {
     const T = this.track;
     const m = this.tmp;
     const fr = this.frame2;
-    const z = run.gateZ;
+    const z = run.mode === 'rescue' ? null : run.gateZ;
     if (z !== null && z !== undefined) {
       this.gateArch ||= uploadMesh(this.gl, buildArch(false));
       T.frame(z, 0, fr);
@@ -570,14 +621,15 @@ export class Renderer3D {
     }
     const target = session.racers.find((r) => r.bounty || r.marked);
     if (target && !(target.p.ghost > 0)) {
-      this.arrowMesh ||= uploadMesh(this.gl, markerArrow());
       T.frame(target.p.z, target.p.x, fr, target.p.route);
       if (this.near(fr.pos, 200)) {
-        const h = 3.1 + target.p.air + Math.sin(this.time * 5) * 0.2;
+        const big = run.mode === 'rescue' ? 2.2 : 1;
+        const h = 1.5 + 1.6 * big + target.p.air + Math.sin(this.time * 5) * 0.2;
         mat4.identity(m);
         mat4.translate(m, m, fr.pos[0] + fr.U[0] * h, fr.pos[1] + fr.U[1] * h, fr.pos[2] + fr.U[2] * h);
         mat4.rotateY(m, m, this.time * 2.4);
-        this.drawLit(this.arrowMesh, m);
+        mat4.scale(m, m, big);
+        this.drawLit(this.arrow(), m);
       }
     }
   }
@@ -704,6 +756,12 @@ export class Renderer3D {
       this.flash = Math.max(this.flash, e.racer ? 0.3 : 0.12);
       if (!this.reduceEffects) this.shake = Math.max(this.shake, e.racer ? 0.5 : 0.25);
       this.playerSprings.hit(0.5);
+      return;
+    }
+    if (e.type === 'job' && (e.at === 'ok' || e.at === 'fixed')) {
+      const s = this.run?.spot;
+      if (s) this.track.frame(e.z ?? s.car?.p.z ?? s.z, e.x ?? s.car?.p.x ?? s.x, f);
+      this.confetti(f.pos, f.pos[1] + 2.4, 45);
       return;
     }
     if (e.type === 'land') {
@@ -858,6 +916,10 @@ export class Renderer3D {
     this.time += dt;
     const fx = !this.reduceEffects;
 
+    const rescue = this.run?.mode === 'rescue' ? this.run : null;
+    if (rescue) this.rescue ||= new RescueScene(this);
+    this.player.siren = this.time < this.sirenUntil || rescue?.phase === 'racing';
+
     // --- Player transform ----------------------------------------------
     const pz = this.lerpZ(p.prevZ, p.z, alpha);
     const px = lerp(p.prevX, p.x, alpha);
@@ -870,6 +932,7 @@ export class Renderer3D {
     gp[2] = f.pos[2];
     const air = lerp(p.prevAir ?? p.air, p.air, alpha);
     if (air > 0) for (let k = 0; k < 3; k++) f.pos[k] += f.U[k] * air;
+    this.playerAir = air;
     const speedM = p.speed * mpu;
     const sp = p.speed / h.maxSpeed;
     const seg = T.segAt(pz, p.route);
@@ -940,6 +1003,7 @@ export class Renderer3D {
     tgt[0] = f.pos[0] + cd[0] * ahead;
     tgt[1] = f.pos[1] + (portrait ? 0.35 : 1.15) + tall * 0.75 + f.T[1] * ahead;
     tgt[2] = f.pos[2] + cd[2] * ahead;
+    this.jobView(rescue, f, dt);
     if (this.shake > 0.01) {
       const s = this.shake;
       eye[0] += (this.rand() - 0.5) * s;
@@ -1016,7 +1080,7 @@ export class Renderer3D {
       const d = this.carDraws[this.carDrawCount];
       const rair = this.racerMatrix(r.p, alpha, meshes.anchors, d.m, rf);
       if (!this.near(rf.pos, fogFar)) return;
-      if (r.p.ghost > 0 && blinkOff(session.time)) return;
+      if (r.hidden || (r.p.ghost > 0 && blinkOff(session.time))) return;
       if (this.eyeInside(rf, meshes.anchors)) return;
       if (r.p.wreck > 0) this.wreckSmoke(rf, r.p, dt);
       this.carDrawCount++;
@@ -1114,6 +1178,7 @@ export class Renderer3D {
     if (this.field.pack) this.drawWorldThings(session, fogFar, dt);
     this.drawAnimals(session, fogFar);
     this.drawRunMarks(session, fogFar);
+    if (rescue) this.rescue.draw(rescue, session, fogFar, dt, carM);
     this.drawGhost(fogFar);
 
     // --- Particles, clouds & contact shadows ---------------------------------
@@ -1677,6 +1742,7 @@ export class Renderer3D {
       if (!M.ready) continue;
       draw(M.bodyFar, d.body);
       if (M.extras) draw(M.extras, d.body);
+      if (M.arm) draw(M.arm, this.armMatrix(d));
       M.anchors.wheels.forEach((a, k) => {
         mat4.translate(this.wheelM, d.m, a[0], a[1] - d.droop, a[2]);
         draw(M.wheelKinds[M.wheelUse[k]].far, this.wheelM);
@@ -1713,10 +1779,28 @@ export class Renderer3D {
     return out;
   }
 
+  /** Flash the lamps for a while (the player honked). */
+  sirenFor(seconds) {
+    this.sirenUntil = this.time + seconds;
+  }
+
+  /** How bright the two groups of siren lamps are right now. */
+  sirenNow() {
+    const out = (this.sirenOut ||= [0, 0]);
+    const t = (this.time * 2.2) % 1;
+    // Each side flashes twice, then it is the other's turn.
+    const flash = (u) => (u < 0.5 && (u % 0.25) < 0.16 ? 1 : 0.12);
+    out[0] = flash(t);
+    out[1] = flash((t + 0.5) % 1);
+    return out;
+  }
+
   /** Light pools: neon underglow (any time) plus night headlights and lamps. */
   collectGlows(session, f) {
     const out = this.env.night ? this.nightGlows(session, f) : (this.glowList ||= []);
     if (!this.env.night) out.length = 0;
+    if (this.run?.mode === 'rescue') this.rescue?.glows(out, this.time);
+    if (this.player.siren && this.carDef.siren) this.sirenGlows(f, out);
     const fr = this.frame2;
     const neon = (p, anchors) => {
       if (!anchors.neon) return;
@@ -1731,6 +1815,18 @@ export class Renderer3D {
       if (this.racerMeshes?.[i] && !r.p.airborne) neon(r.p, this.racerMeshes[i].anchors);
     });
     return out.length ? out : null;
+  }
+
+  /** The siren's colours sweep over the road on both sides. */
+  sirenGlows(f, out) {
+    const lit = this.sirenNow();
+    const A = this.player.anchors;
+    SIREN_GLOW[this.carDef.siren].forEach((c, i) => {
+      if (lit[i] < 0.5) return;
+      const x = (i ? 1 : -1) * (A.halfWidth + 1.4);
+      const y = 0.07 - (this.playerAir || 0);
+      out.push({ x: f.pos[0] + f.R[0] * x + f.U[0] * y, y: f.pos[1] + f.R[1] * x + f.U[1] * y, z: f.pos[2] + f.R[2] * x + f.U[2] * y, rx: [f.R[0] * 2.6, f.R[1] * 2.6, f.R[2] * 2.6], rz: [f.T[0] * 4, f.T[1] * 4, f.T[2] * 4], r: c[0], g: c[1], b: c[2], a: this.env.night ? 0.8 : 0.45 });
+    });
   }
 
   /** Night light pools: headlights ahead of every car plus nearby street lamps. */
@@ -1887,10 +1983,12 @@ export class Renderer3D {
     gl.uniform2f(U.uWrapOn, wrapped ? 1 : 0, A.ride);
     gl.uniform4fv(U.uFinish, A.finish);
     gl.uniform3fv(U.uNeon, this.neonNow(A) || BLACK);
+    gl.uniform2fv(U.uSiren, M.siren ? this.sirenNow() : SIREN_OFF);
     this.drawLit(d.far ? M.bodyFar : M.body, d.body);
     if (M.extras) this.drawLit(M.extras, d.body);
     if (d.brake && M.brake) this.drawLit(M.brake, d.body);
     gl.uniform2f(U.uWrapOn, 0, 0);
+    if (M.arm) this.drawLit(M.arm, this.armMatrix(d));
     const w = this.wheelM;
     for (let i = 0; i < A.wheels.length; i++) {
       const a = A.wheels[i];
@@ -1900,6 +1998,14 @@ export class Renderer3D {
       const k = M.wheelKinds[M.wheelUse[i]];
       this.drawLit(d.far ? k.far : k.near, w);
     }
+  }
+
+  /** A digger's bucket on its arms: `lift` radians up from the road. */
+  armMatrix(d) {
+    const [y, z] = d.meshes.anchors.arm;
+    const m = this.wheelM;
+    mat4.translate(m, d.body, 0, y, z);
+    return mat4.rotateX(m, m, d.meshes.lift || 0);
   }
 
   addShadow(f, halfW, halfL, alpha = 0.55) {

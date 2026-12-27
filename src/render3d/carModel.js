@@ -22,6 +22,9 @@ const MAT = {
   rubber: [0.05, 0.3],
   plastic: [0.25, 0.2],
   light: [0.9, 0],
+  // Flashing lamps, in two groups that take turns (see the car shader).
+  sirenA: [0.9, 0.1],
+  sirenB: [0.9, 0.15],
 };
 
 const BODY_J = 36; // points around a body section
@@ -562,6 +565,13 @@ export function buildCarBody(spec, paintHex) {
   // --- Family-specific parts (boxes and cylinders) -------------------------
   for (const part of spec.parts || []) addPart(mb, part, P);
 
+  // A moving arm (a digger's bucket), modelled around its pivot.
+  let arm = null;
+  if (spec.arm) {
+    arm = new MeshBuilder();
+    for (const part of spec.arm.parts) addPart(arm, part, P);
+  }
+
   // Brake-light overlay drawn only while braking.
   const brake = new MeshBuilder().material(...MAT.light);
   for (const sx of [-1, 1]) brake.box(sx * rx, ry, rz + 0.03, r1.hw * 0.22, 0.065, 0.02, [1, 0.25, 0.3], 1);
@@ -584,7 +594,9 @@ export function buildCarBody(spec, paintHex) {
   return {
     body: mb,
     brake,
+    arm,
     anchors: {
+      arm: spec.arm ? [spec.arm.pivot[0] + ride, spec.arm.pivot[1]] : null,
       wheels,
       steer: wheels.map((w) => w[2] < minZ + 0.3),
       maxSteer: spec.wheels.maxSteer ?? MAX_STEER,
@@ -596,7 +608,7 @@ export function buildCarBody(spec, paintHex) {
       wheelScale,
       bike: !!spec.bike,
       halfWidth: Math.max(...st.map((s) => s[1]), ...spec.wheels.positions.map((p, i) => Math.abs(p[0]) + wheelSize(spec.wheels, i).width / 2)),
-      length: rz - front[0],
+      length: rz - Math.min(front[0], spec.arm?.front ?? 0),
       height: bodyTop + ride,
       neon: spec.neon || null,
     },

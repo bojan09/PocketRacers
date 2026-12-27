@@ -134,6 +134,141 @@
   gap: min(4vw, 34px);
 }
 
+/* --- rescue ------------------------------------------------------------- */
+
+.screen-rescue {
+  display: grid;
+  place-items: center;
+  background-position: center;
+  background-size: cover;
+}
+.screen-rescue::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(12, 20, 40, 0.35), rgba(12, 20, 40, 0.6));
+}
+.screen-rescue .kid-nav {
+  grid-area: 1 / 1;
+  position: relative;
+  gap: 2vw;
+}
+.screen-rescue .kid-btn {
+  --d: min(44vh, 16.4vw, 220px);
+}
+.screen-rescue .kid-btn .car-pic {
+  width: 112%;
+}
+.kid-tag {
+  position: absolute;
+  right: -2%;
+  bottom: -6%;
+  width: 36%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: calc(var(--d) * 0.2);
+  color: #fff;
+  background: var(--c);
+  border: 3px solid #fff;
+}
+.screen-rescue .kid-small {
+  position: absolute;
+  z-index: 1;
+  left: max(20px, var(--safe-l));
+  top: calc(var(--safe-t) + 14px);
+}
+/* The jobs of a rescue, and the button that does the work. */
+.hud-jobs {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--safe-t) + 10px);
+  display: flex;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+.hud-jobs[hidden] {
+  display: none;
+}
+.hud-jobs span {
+  width: min(15vh, 60px);
+  height: min(15vh, 60px);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: min(8vh, 32px);
+  color: #fff;
+  background: rgba(11, 14, 20, 0.6);
+  border: 3px solid rgba(255, 255, 255, 0.55);
+}
+.hud-jobs .now {
+  background: var(--c);
+  border-color: #fff;
+}
+.hud-jobs .done {
+  background: #17a55b;
+  border-color: #fff;
+}
+.hud-jobs .ok,
+.hud-jobs .done .ico:not(.ok) {
+  display: none;
+}
+.hud-jobs .done .ok {
+  display: block;
+}
+.job-act,
+.ctl-nitro.job > svg,
+.ctl-nitro.job > span,
+.ctl-nitro.job > .super-meter {
+  display: none;
+}
+.ctl-nitro.job {
+  --nitro: #fff;
+  filter: none;
+  background: rgba(11, 14, 20, 0.55);
+}
+.ctl-nitro.job .job-act {
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--u) * 0.6);
+  line-height: 0;
+  color: #fff;
+  opacity: 0.4;
+}
+.ctl-nitro.job .job-act .ico {
+  width: 1em;
+  height: 1em;
+  font-size: 1em;
+}
+.ctl-nitro .job-act .ico:not(.solid) {
+  fill: none;
+  stroke: currentColor;
+}
+.ctl-nitro.job.do {
+  background: var(--job);
+}
+.ctl-nitro.job.do .job-act {
+  opacity: 1;
+}
+.ctl-nitro.job .job-act.bump {
+  animation: job-bump 0.25s ease-out;
+}
+@keyframes job-bump {
+  40% {
+    transform: scale(1.3);
+  }
+}
+.ctl-nitro.job.do::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border: 7px solid var(--job);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: kid-ring 1s ease-out infinite;
+}
+
 /* --- results ------------------------------------------------------------ */
 
 .screen-kidresults {

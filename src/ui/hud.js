@@ -3,6 +3,7 @@
 import { SPEED_TO_KMH } from '../sim/session.js';
 import { icon } from './icons.js';
 import { carStamps, fillStamp } from './carStamps.js';
+import { RESCUERS } from '../data/rescue.js';
 
 const MEDAL = ['gold', 'silver', 'bronze'];
 
@@ -38,6 +39,8 @@ export class Hud {
       goalLives: document.getElementById('goal-lives'),
       goalFill: document.getElementById('goal-fill'),
       goalMarks: document.getElementById('goal-marks'),
+      jobs: document.getElementById('hud-jobs'),
+      jobAct: document.getElementById('job-act'),
     };
     this.el.nitroLabel = this.el.nitro.querySelector('span');
     this.kid = false; // pictures only: popups without one stay away
@@ -58,12 +61,14 @@ export class Hud {
   setRace(race) {
     this.race = race;
     this.goal = race?.status ? race : null;
-    this.alone = race?.mode === 'timetrial' || race?.mode === 'lesson';
+    this.rescue = race?.mode === 'rescue' ? race : null;
+    this.alone = !!this.rescue || race?.mode === 'timetrial' || race?.mode === 'lesson';
     this.el.posPill.hidden = !race || !!this.goal || this.alone;
     this.el.goal.hidden = !this.goal;
     this.root.classList.toggle('goal', !!this.goal);
     this.el.countdown.hidden = true;
     this.last = {};
+    this.setJobs();
     if (!this.goal) return;
     const st = race.status;
     this.el.goalUnit.textContent = st.unit;
@@ -71,6 +76,39 @@ export class Hud {
     this.el.goalLives.hidden = st.lives === null;
     // Bronze to gold, left to right.
     this.el.goalMarks.innerHTML = [2, 1, 0].map((i) => `<span data-medal="${3 - i}" style="--medal: var(--${MEDAL[i]})">${icon('medal')}${race.goals[i].toLocaleString('en')}</span>`).join('');
+  }
+
+  /** A rescue: a badge for every job, and the nitro button does the work. */
+  setJobs() {
+    const { jobs, jobAct, nitro } = this.el;
+    const run = this.rescue;
+    jobs.hidden = !run;
+    nitro.classList.toggle('job', !!run && run.job !== 'chase');
+    nitro.classList.remove('do');
+    if (!run) return;
+    const r = RESCUERS.find((x) => x.job === run.job);
+    jobs.style.setProperty('--c', r.colour);
+    nitro.style.setProperty('--job', r.colour);
+    jobs.innerHTML = Array.from({ length: run.view.n }, () => `<span>${icon(r.icon)}${icon('check', 'ok')}</span>`).join('');
+    jobAct.innerHTML = icon(r.act);
+  }
+
+  /** How far the work is: the ring around the button fills up. */
+  updateJobs() {
+    const { job, view } = this.rescue;
+    const done = view.i + (view.at === 'ok' || view.at === 'tow' ? 1 : 0);
+    if (this.last.jobs !== done) {
+      this.last.jobs = done;
+      [...this.el.jobs.children].forEach((b, k) => {
+        b.classList.toggle('done', k < done);
+        b.classList.toggle('now', k === done);
+      });
+    }
+    if (job === 'chase') return;
+    const busy = view.at === 'work';
+    const fill = busy ? Math.round((1 - view.left) * 50) / 50 : 0;
+    if (this.last.busy !== busy) this.el.nitro.classList.toggle('do', (this.last.busy = busy));
+    if (this.last.fuel !== fill) this.el.nitro.style.setProperty('--fuel', String((this.last.fuel = fill)));
   }
 
   /** The three stamps of the vehicle being driven, or null for none. */
@@ -123,8 +161,9 @@ export class Hud {
       void this.el.combo.offsetWidth;
       this.el.combo.classList.add('bump');
     }
+    if (this.rescue) this.updateJobs();
     const fuel = Math.round(p.nitroFuel * 50) / 50;
-    if (this.last.fuel !== fuel) {
+    if (this.last.fuel !== fuel && (!this.rescue || this.rescue.job === 'chase')) {
       this.last.fuel = fuel;
       this.el.nitro.style.setProperty('--fuel', String(fuel));
     }
@@ -197,7 +236,12 @@ export class Hud {
         return this.toast('Final lap', 1600);
       case 'racerOut':
         return this.toast(`${e.name} is out`, 1600);
+      case 'job':
+        if (e.at === 'ok' || e.at === 'fixed') this.popup('', '', 'big', icon(e.at === 'ok' && e.job !== 'tow' ? 'check' : 'heart'));
+        else if (e.at === 'press') this.replay(this.el.jobAct, 'bump');
+        return;
       case 'finish':
+        if (e.rescue) return this.popup('HERO', '', 'big', icon('star').repeat(3));
         if (e.lesson) return this.popup('YOU CAN DRIVE', '', 'big');
         return this.popup(e.challenge ? 'TIME' : 'FINISH', '', 'big');
       case 'eliminated':

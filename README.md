@@ -9,7 +9,7 @@ services, no ads, no purchases.
 
 - **First drive**: a new player presses one button and is on the road. Steer,
   nitro, drift and takedown are taught by doing them; the drive wins a vehicle.
-- **171 vehicles**: 71 originals and 100 modelled in Blender, in 12 classes
+- **175 vehicles**: 75 originals and 100 modelled in Blender, in 12 classes
   and five rarities, each with its own body, handling and engine voice.
 - **10 worlds with three layouts each** (plus the nine original maps and two
   open worlds), with shortcuts, hazards, weather, collectables and their own

@@ -28,7 +28,7 @@ test('every vehicle and every animal has a word', () => {
   for (const v of VEHICLES) assert.ok(LINES.includes(wordFor(v)), v.id);
   for (const a of ANIMALS) assert.ok(LINES.includes(wordForAnimal(a.id)), a.id);
   // No word is left over from something that is gone.
-  const families = new Set([...VEHICLES.flatMap((v) => [v.id, v.family]), 'patrol', 'mercy', 'hooky', 'scoop']);
+  const families = new Set([...VEHICLES.flatMap((v) => [v.id, v.family])]);
   for (const k of Object.keys(VEHICLE_WORDS)) assert.ok(families.has(k), k);
   assert.ok(Object.keys(ANIMAL_WORDS).length >= 20);
 });

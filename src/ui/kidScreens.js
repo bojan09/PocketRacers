@@ -2,9 +2,11 @@
 // big buttons, no text at all. (Labels are for screen readers.)
 
 import { AVATARS } from '../core/profiles.js';
+import { RESCUERS } from '../data/rescue.js';
+import { VEHICLE_BY_ID } from '../data/vehicles.js';
 import { carStamps } from './carStamps.js';
 import { icon, el } from './icons.js';
-import { $, artUrl, carPic, confetti } from './parts.js';
+import { $, artUrl, carPic, confetti, setArt } from './parts.js';
 
 const NUDGE = 12000; // ms without a tap before Play waves
 
@@ -44,6 +46,36 @@ export class KidHome {
   close() {
     this.root.hidden = true;
     clearTimeout(this.timer);
+  }
+}
+
+/** Who drives out today: the five rescue vehicles. */
+export class RescueScreen {
+  constructor({ onPick, onBack, sound }) {
+    this.root = $('screen-rescue');
+    setArt(this.root, 'sunny-valley');
+    $('rescue-back').addEventListener('click', () => {
+      sound('back');
+      onBack();
+    });
+    $('rescue-nav').append(
+      ...RESCUERS.map((r) =>
+        el(
+          'button',
+          { class: 'kid-btn', 'data-rescue': r.id, 'aria-label': VEHICLE_BY_ID[r.id].name, style: { '--c': r.colour }, onclick: () => onPick(r.id) },
+          carPic(r.id),
+          el('span', { class: 'kid-tag', html: icon(r.icon) }),
+        ),
+      ),
+    );
+  }
+
+  open() {
+    this.root.hidden = false;
+  }
+
+  close() {
+    this.root.hidden = true;
   }
 }
 

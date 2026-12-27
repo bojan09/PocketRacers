@@ -199,6 +199,7 @@ export class DrivingSession {
     this.stepBody(this.body, input, dt);
     if (this.assist) this.watchStuck(input, dt);
     for (const r of this.racers) {
+      if (r.held) continue; // moved by the run itself (see rescue.js)
       if (r.p.wreck > 0) this.tumble(r, dt);
       else this.stepBody(r, r.ai ? r.ai.input(dt) : IDLE, dt);
     }
@@ -662,6 +663,7 @@ export class DrivingSession {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i];
         const b = all[j];
+        if (b.held) continue;
         if (a.p.route !== b.p.route || Math.abs(a.p.air - b.p.air) > 1.1) continue;
         if (a.p.wreck > 0 || b.p.wreck > 0 || a.p.ghost > 0 || b.p.ghost > 0) continue;
         const d = loopDelta(a.p.z, b.p.z, L); // > 0: b ahead of a

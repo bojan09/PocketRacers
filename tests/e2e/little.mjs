@@ -117,7 +117,7 @@ if (section('kid')) {
     assert.deepEqual(await words(page), []);
     const cards = await page.$$eval('.car-card', (l) => l.map((c) => [c.dataset.id, !!c.querySelector('.gift')]));
     assert.ok(cards.some(([id, gift]) => id === 'chomper' && !gift));
-    assert.ok(cards.length < 171 && cards.some(([, gift]) => gift), 'and what can be had now, as a gift');
+    assert.ok(cards.length < 175 && cards.some(([, gift]) => gift), 'and what can be had now, as a gift');
     await page.click('.car-card[data-id=chomper]');
     assert.equal(await said(), 'Monster truck!');
     await shot(page, 'garage');
@@ -178,6 +178,77 @@ if (section('kid')) {
     assert.equal(await page.evaluate(() => window.__pocketRacers.audio.voice.on), false);
   });
   await check('no console errors (kid)', async () => assert.deepEqual(errors, []));
+  await context.close();
+}
+
+// ------------------------------------------------------------------ rescue
+if (section('rescue')) {
+  const { context, page, errors } = await open(PHONE, '', 'low', { scale: 1, seed: SEED, pictures: true });
+  const said = () => page.evaluate(() => window.__pocketRacers.audio.voice.said);
+  await check('five rescue vehicles to pick from, by picture', async () => {
+    await page.evaluate(() => (Element.prototype.requestFullscreen = () => Promise.reject(new Error('not now')))); // the window can't be resized then
+    await page.tap('[data-kid=rescue]');
+    await mode(page, 'rescue');
+    assert.match(await said(), /help/);
+    assert.deepEqual(await words(page), []);
+    for (const viewport of [{ width: 568, height: 320 }, { width: 1180, height: 820 }, PHONE]) {
+      await page.setViewportSize(viewport);
+      const boxes = await page.$$eval('#screen-rescue button', (list) => list.map((b) => b.getBoundingClientRect().toJSON()));
+      assert.equal(boxes.length, 6);
+      boxes.forEach((a, i) => {
+        assert.ok(a.left >= 0 && a.top >= 0 && a.right <= viewport.width && a.bottom <= viewport.height, `button ${i} is on the screen`);
+        for (const b of boxes.slice(i + 1)) assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'none overlap');
+      });
+    }
+  });
+  await check('the big button puts the fire out', async () => {
+    await page.tap('[data-rescue=firetruck]');
+    await mode(page, 'driving');
+    assert.equal(await page.evaluate(() => window.__pocketRacers.car.id), 'firetruck');
+    assert.deepEqual(await words(page), []);
+    // Drive up to it without drawing, then press for real.
+    await page.evaluate(() => {
+      const { race } = window.__pocketRacers;
+      const input = { steer: 0, analog: true, throttle: 1, brake: 0, nitro: false };
+      for (let i = 0; i < 120 * 40 && race.view.at !== 'work'; i++) race.step(1 / 120, input);
+    });
+    await page.waitForFunction(() => document.querySelector('.ctl-nitro.job.do'));
+    const before = await page.evaluate(() => window.__pocketRacers.race.view.left);
+    for (let i = 0; i < 3; i++) await page.locator('.ctl-nitro').tap({ force: true });
+    await page.waitForFunction((v) => window.__pocketRacers.race.view.left < v - 0.05 || window.__pocketRacers.race.view.at !== 'work', before);
+    assert.ok((await page.evaluate(() => window.__pocketRacers.race.presses)) > 0, 'the press counted');
+    await shot(page, 'rescue-fire');
+  });
+  await check('every rescue ends with three stars, and the next is one tap away', async () => {
+    const ids = await page.evaluate(() => {
+      const list = [...document.querySelectorAll('[data-rescue]')].map((b) => b.dataset.rescue);
+      return [...list.slice(1), list[0]];
+    });
+    const have = () => page.evaluate(() => window.__pocketRacers.progress.points);
+    for (const id of ids) {
+      const credits = await have();
+      if (id !== ids[0]) {
+        await page.tap(`[data-rescue=${id}]`);
+        await mode(page, 'driving');
+      }
+      await page.evaluate(() => {
+        const { race } = window.__pocketRacers;
+        for (let i = 0; i < 120 * 200 && !race.results; i++) race.step(1 / 120, { steer: 0, analog: true, throttle: 1, brake: 0, nitro: i % 30 < 8 });
+      });
+      await mode(page, 'results');
+      assert.equal(await page.locator('#kid-stars .on').count(), 3);
+      assert.deepEqual(await words(page), []);
+      assert.ok((await have()) > credits, 'it pays');
+      if (id === 'scoop') await shot(page, 'rescue-done');
+      await page.evaluate(() => (window.__pocketRacers.campaign.pending.length = 0));
+      await page.tap('#kid-next');
+      await mode(page, 'rescue');
+    }
+    await page.tap('#rescue-back');
+    await mode(page, 'title');
+    assert.equal(await page.evaluate(() => window.__pocketRacers.car.id), 'zippy', 'back in the own car');
+  });
+  await check('no errors', () => assert.deepEqual(errors, []));
   await context.close();
 }
 

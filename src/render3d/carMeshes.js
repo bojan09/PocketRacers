@@ -77,7 +77,11 @@ function dressOriginal(vertices) {
   const b = new Uint8Array(vertices);
   for (let o = 0; o < b.length; o += GPU_STRIDE) {
     const spec = b[o + 20];
-    if (b[o + 19] > 0) continue;
+    if (b[o + 19] > 0) {
+      // Flashing lamps keep their group, the rest are plain lights.
+      if (b[o + 21] === 26 || b[o + 21] === 38) b[o + 23] = b[o + 21];
+      continue;
+    }
     if (spec === 217) {
       // Paint: panels in the body colour (detail = 1) also take the wrap.
       b[o + 22] = 64;
@@ -269,7 +273,9 @@ export function buildOriginalCar(def, wheels, parts = null) {
   }
   const anchors = { ...a, wheelR: list.map((q) => q.r), steer: a.steer.map((s) => (s ? 1 : 0)), hover: 0, ...glowAnchors(def) };
   const b = built.body.bounds();
-  return { ready: true, body, bodyFar: null, brake: pack(built.brake), extras: boltOns(def, anchors, parts), bounds: b, anchors, wheelKinds: kinds, wheelUse: use };
+  const arm = built.arm && pack(built.arm);
+  if (arm) dressOriginal(arm.vertices);
+  return { ready: true, body, bodyFar: null, arm, brake: pack(built.brake), extras: boltOns(def, anchors, parts), bounds: b, anchors, wheelKinds: kinds, wheelUse: use };
 }
 
 /**

@@ -20,7 +20,7 @@ export const GOALS = {
 const SPECIAL = {
   crash: ['monster', 'rig', 'muscle', 'musclecar', 'offroad', 'pickup', 'suv'],
   jump: ['jeep', 'rally', 'bike', 'hatch', 'sports', 'drift'],
-  honk: ['bus', 'truck', 'tractor', 'city', 'vintage', 'classic', 'oddball'],
+  honk: ['rescue', 'bus', 'truck', 'tractor', 'city', 'vintage', 'classic', 'oddball'],
   nitro: ['race', 'supercar', 'hypercar', 'concept', 'experimental'],
 };
 const OF_FAMILY = Object.fromEntries(Object.entries(SPECIAL).flatMap(([kind, families]) => families.map((f) => [f, kind])));
