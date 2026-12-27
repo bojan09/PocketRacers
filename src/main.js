@@ -1650,7 +1650,7 @@ const loop = new GameLoop({
     if (mode === 'title' || mode === 'profiles') {
       // The showroom behind the home screen turns slowly at half the frame rate.
       skip = !skip;
-      if (skip) return;
+      if (skip || holdStill) return;
       titleYaw += realDt * 2 * 0.25;
       renderer.renderGarage(realDt * 2, titleYaw, kid && mode === 'title' ? { shiftX: -0.24, shiftY: 0.2 } : { shiftX: 0.36, shiftY: 0.02 });
       return;
@@ -1706,6 +1706,7 @@ const SLEEP_YAW = Math.PI + 0.55; // the car faces us, half turned
 // installed, it is picked up on the title screen or the player picker, or on
 // the next visit to the title screen.
 let updateReady = false;
+let holdStill = false; // the showroom pauses, so the browser gets to look
 const params = new URLSearchParams(location.search);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || params.has('sw'))) {
   const hadController = !!navigator.serviceWorker.controller;
@@ -1717,11 +1718,21 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || params.ha
   // Browsers look for a new version by themselves only in a quiet moment, and
   // a slow device that is always busy drawing never has one. So the game asks:
   // soon after it starts, and when it is opened again an hour or more later.
+  // Even then such a browser puts it off for as long as we draw, so if there
+  // is no answer the showroom stands still for a moment.
   let looked = 0;
   const lookForUpdate = async () => {
     looked = Date.now();
     const installed = await navigator.serviceWorker.getRegistration();
-    await installed?.update();
+    const hold = setTimeout(() => (holdStill = true), 1500);
+    const go = setTimeout(() => (holdStill = false), 6000);
+    try {
+      await installed?.update();
+    } finally {
+      clearTimeout(hold);
+      clearTimeout(go);
+      holdStill = false;
+    }
   };
   const look = () => lookForUpdate().catch(() => {}); // offline: next time
   navigator.serviceWorker
