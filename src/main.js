@@ -637,7 +637,7 @@ function showResults() {
   if (s.cup) next = s.cup.last ? null : { label: `Round ${s.cup.round + 2}`, event: cupEvent(s.cup.cup, s.cup.round + 1) };
   else if (e.season) {
     const on = seasonAt(daily.now());
-    const up = on?.key === e.season && seasonEvents(on).find((x) => x.slug !== e.slug && !player.season[`${on.key}:${x.slug}`]);
+    const up = on?.key === e.season && seasonEvents(on).find((x) => x.slug !== e.slug && !player.season[`${on.key}:${x.slug}`] && !tooHard(x));
     if (up) next = { label: 'Next', event: up };
   } else if (!e.quick && !e.day) {
     const up = (e.world && campaign.nextInWorld(e.world, e)) || nextEvent();
@@ -659,8 +659,10 @@ function keepSaves() {
   navigator.storage?.persist?.().then((kept) => (backupPanel.kept = kept)).catch(() => {});
 }
 
-/** What Play starts. Little Drivers aren't sent to knockout races. */
-const nextEvent = () => campaign.nextEvent((e) => profiles.littleDriver() && e.mode === 'elimination');
+/** Little Drivers aren't sent to knockout races. */
+const tooHard = (e) => profiles.littleDriver() && e.mode === 'elimination';
+/** What Play starts. */
+const nextEvent = () => campaign.nextEvent(tooHard);
 
 const resultsScreen = new ResultsScreen({
   click,

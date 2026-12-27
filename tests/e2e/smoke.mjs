@@ -261,8 +261,11 @@ if (section('firstrun')) {
     page.evaluate((obey) => {
       const G = window.__pocketRacers;
       const L = G.race;
-      const { loop, input } = G;
+      const { loop, input, renderer } = G;
       loop.stop();
+      // No pictures meanwhile: a hundred queued frames keep a software
+      // renderer busy (and the page waiting) for up to half a minute.
+      renderer.render = () => {};
       const read = input.read;
       input.read = () => {
         const v = L.view;
@@ -282,6 +285,7 @@ if (section('firstrun')) {
         }
       }
       input.read = read;
+      delete renderer.render;
       loop.start();
       return { done: L.results?.done, time: L.clock, texts: [...texts] };
     }, obey);
@@ -578,6 +582,23 @@ if (section('season')) {
     assert.ok(got.includes('Jack-o’-lantern sticker'), got.join());
     assert.match(await page.textContent('.season-prizes h3'), /6 of 15 stars/i);
   });
+  await check('Next never sends a Little Driver into the knockout', async () => {
+    const little = (on) =>
+      page.evaluate((on) => {
+        const { profiles, player } = window.__pocketRacers;
+        profiles.setLittleDriver(profiles.current, on);
+        if (on) window.__kept = { ...player.season };
+        player.season = on ? { ...player.season, 'halloween-2026:riot': 1, 'halloween-2026:spectre': 1 } : window.__kept;
+      }, on);
+    await little(true);
+    await win('lantern');
+    assert.ok(await page.isHidden('#results-next'), 'only the knockout is left');
+    await leave();
+    await little(false);
+    await win('lantern');
+    assert.ok(await page.isVisible('#results-next'));
+    await leave();
+  });
   await check('the garage offers what was won and locks the rest', async () => {
     await page.click('#today-back');
     await page.click('#btn-garage');
@@ -675,8 +696,7 @@ if (section('players')) {
     const [a, b] = q.split('+').map(Number);
     const wrong = String(a + b + 1);
     for (const d of wrong) await page.click(`#gate-keys [data-key="${d}"]`);
-    await page.waitForTimeout(400);
-    assert.ok(await page.isHidden('#screen-gate'));
+    await page.waitForFunction(() => document.getElementById('screen-gate').hidden);
     assert.ok(await page.isHidden('#screen-grownup'));
   });
   await check('adding a player needs the lock and starts fresh', async () => {
