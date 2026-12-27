@@ -14,64 +14,116 @@ Legend: `[x]` done and verified · `[~]` partly done · `[ ]` to do
 
 ## Flaws found in the audit
 
-| # | Area | Flaw | Status |
-|---|------|------|--------|
-| 1 | Memory | Every map ever visited stays built in memory (`builtTracks`) | open |
-| 2 | GPU memory | All meshes are non-indexed, 48 bytes per vertex | open |
-| 3 | Draw cost | No instancing: every tree is copied into chunk buffers | open |
-| 4 | Draw cost | Only "behind camera" culling, no side-frustum culling, no LOD | open |
-| 5 | Race start | `pickOpponents` builds the model of every vehicle in the game | open |
-| 6 | GC | Per-frame array/object allocation in the render path | open |
-| 7 | Saves | localStorage only; can be evicted, no second copy | open |
-| 8 | Offline | One all-or-nothing cache; any change re-downloads everything | open |
-| 9 | Audio | One volume slider, no music, no ambience | open |
-| 10 | Badges | Visited-map list capped at 20 ids | open |
-| 11 | Garage | No braking stat, no favourites, no sorting, no comparison | open |
-| 12 | Garage | Showroom shadow uses the current map's sun, not the studio's | open |
-| 13 | Modes | Only race, knockout and time trial; no records per track | open |
-| 14 | Visuals | No suspension movement; body and wheels move as one block | open |
-| 15 | UI | Emoji as icons (differs per device), heavy pill/card look | open |
-| 16 | Tests | 3 e2e checks fail with current Playwright | open |
+| # | Area | Flaw | Fix |
+|---|------|------|-----|
+| 1 | Memory | Every map ever visited stayed built in memory | Last three kept |
+| 2 | GPU memory | Meshes non-indexed, 48 bytes per vertex | Indexed, 24 bytes per vertex |
+| 3 | Draw cost | Every tree copied into chunk buffers | Instanced scenery in the new worlds; the old maps still use chunks |
+| 4 | Draw cost | Only "behind the camera" culling, no detail levels | Frustum culling, detail levels for props, cars and rims |
+| 5 | Race start | Picking rivals built every vehicle in the game | Only the chosen ones are built |
+| 6 | GC | Arrays and objects allocated per frame while rendering | Reduced, not zero |
+| 7 | Saves | localStorage only | IndexedDB mirror with revisions |
+| 8 | Offline | One all-or-nothing cache, re-downloaded on any change | Shell cache plus content cached by hash |
+| 9 | Audio | One volume, no music, no ambience | Four volumes, music and ambience per world |
+| 10 | Badges | Visited-map list capped at 20 | Cap raised to 60 (39 maps exist) |
+| 11 | Garage | No braking stat, favourites, sorting or comparison | All added |
+| 12 | Garage | Showroom shadow used the current map's sun | Studio has its own light |
+| 13 | Modes | Three modes, no records per track | Ten modes, records and ghosts per layout |
+| 14 | Visuals | Body and wheels moved as one block | Springs: lean, squat, dive, bounce |
+| 15 | UI | Emoji as icons, heavy pill and card look | Own icon set and new visual system |
+| 16 | Tests | Three e2e checks failed with current Playwright | Fixed |
+
+Found and fixed while building and testing:
+
+- The results screen could be missed when the finish event was consumed elsewhere.
+- Clearing localStorage while the game ran left an incomplete newer save; the
+  missing parts now come back from the database.
+- The first animation frame could step the loop backwards.
+- Drifting cars put their nose through guard rails.
+- Rivals hardly used nitro, so Hard and Expert were easy in fast cars.
+- Stunt points paid far more than winning; the share is now 15%, at most 1,500.
 
 ## Phases
 
 ### 1. Engine foundations
-- [ ] Packed 24-byte vertices, indexed meshes
-- [ ] GLB loader (no dependencies), material slots, LODs
-- [ ] Instanced scenery with per-instance culling and LOD
-- [ ] Real frustum culling, track cache eviction
-- [ ] Better car paint / metal / glass shading, baked ambient occlusion
-- [ ] Suspension, body roll and dive
+- [x] Packed 24-byte vertices, indexed meshes
+- [x] GLB loader (no dependencies), material slots, detail levels
+- [x] Instanced scenery with per-instance culling and detail levels
+- [x] Frustum culling, track cache eviction
+- [x] Car paint, metal and glass shading, baked ambient occlusion
+- [x] Suspension, body roll and dive
 
 ### 2. Blender asset pipeline
-- [ ] Vehicle toolkit (Blender Python)
-- [ ] 100 vehicles modelled, `.blend` sources + optimised GLB
-- [ ] Wheel set
-- [ ] World prop packs (10)
+- [x] Vehicle toolkit (Blender Python)
+- [x] 100 vehicles modelled, `.blend` sources and optimised GLB
+- [x] Wheel set and bolt-on parts
+- [x] World prop packs (10)
 
 ### 3. Vehicles
-- [ ] 100 new vehicles, 12 classes, 5 rarities, own handling and engine voice
-- [ ] Unlock rules, collection, favourites, filters, comparison
+- [x] 100 new vehicles, 12 classes, 5 rarities, own handling and engine voice
+- [x] Unlock rules, collection, favourites, filters, comparison
+- [x] Customisation (added on request): 41 rims, 16 tyres, 9 finishes, 45
+      patterns, 73 stickers, bolt-on parts, random look
 
 ### 4. Worlds
-- [ ] 10 new worlds, 3 layouts each
-- [ ] Alternate routes (hidden shortcuts), surfaces, hazards, weather
-- [ ] Collectibles and world rewards
+- [x] 10 new worlds, 3 layouts each
+- [x] Hidden shortcuts, surfaces, hazards, weather
+- [x] Collectables and world rewards
+- [x] Driver levels open the worlds (added on request)
 
 ### 5. Modes, activities, progression
-- [ ] Drift, traffic rush, checkpoint, survival, stunt, championship, rival
-- [ ] Ghosts, records, daily and weekly challenges, streaks
-- [ ] Levels, XP, collection milestones, trophies
+- [x] Drift, traffic, checkpoint, survival, stunt, championships, rivals
+- [x] Takedowns and Takedown Rush (added on request)
+- [x] Ghosts, records, daily and weekly goals, event of the day, streaks
+- [x] Levels, XP, collection milestones, trophies
 
 ### 6. Interface
-- [ ] New visual system, icons, menus, garage, world select, HUD, results
+- [x] New visual system, icons, menus, garage, world select, HUD, results
 
 ### 7. Audio
-- [ ] Separate music / engine / effects volumes, music per world, ambience
+- [x] Separate music, engine and effects volumes, music per world, ambience
 
 ### 8. Offline and saves
-- [ ] IndexedDB saves with migration
-- [ ] Shell cache + content packs, version-aware, verified offline
+- [x] IndexedDB saves with migration
+- [x] Shell cache and content packs, verified with the network off
 
 ### 9. QA
-- [ ] Unit and e2e tests extended, every vehicle / world / mode exercised
+- [x] Unit and browser tests cover every vehicle, world, layout and mode
+- [ ] Real phones: not tested (needs a person with devices)
+
+## Verification
+
+Headless Chromium with software rendering, in this repository's tests:
+
+- Unit tests: 231 of 231 pass.
+- Every world: six events listed, all three layouts raced with five rivals.
+- All ten modes, a full championship and Free Roam played to their results.
+- All 171 vehicles loaded, selected, drawn and driven.
+- Offline: all packs downloaded, server stopped and network off, then the
+  game started, opened every world and all 100 models, won a challenge,
+  closed and reopened with the save intact.
+- Saves: refresh, wiped localStorage, two tabs, no prize paid twice.
+
+### Performance against the version before the overhaul
+
+844x390, Medium, 4x CPU slowdown, software rendering, five rivals. Times are
+the medians of 60 frames on the main thread and exclude the GPU, so they
+compare versions; they do not predict the frame rate of a phone.
+
+| | Sunny Valley before | after | Night City before | after | Neon Tokyo | Cyberpunk |
+|---|---|---|---|---|---|---|
+| GPU buffers uploaded (MB) | 41.7 | 20.1 | 51.2 | 25.6 | 12.3 | 11.1 |
+| Triangles per frame (k) | 264 | 204 | 221 | 182 | 163 | 115 |
+| Draw calls | 159 | 156 | 129 | 133 | 237 | 151 |
+| Render submit (ms) | 4.5 | 5.1 | 5.1 | 5.3 | 9.4 | 6.3 |
+| Simulation per frame (ms) | 0.6 | 0.55 | 0.7 | 0.5 | 0.95 | 0.88 |
+
+First visit, before the offline cache fills: 2.8 MB uncompressed (1.2 MB of
+code, 1.4 MB for the pack of all rims) against 0.7 MB before. World and
+vehicle packs load only when used.
+
+## Known limits
+
+- Frame rate, heat and touch feel on real phones are unmeasured.
+- The first download is larger than before (see above).
+- Sound was checked for signal and errors, not judged by ear.

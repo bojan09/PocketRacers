@@ -6,8 +6,8 @@ import { rewards } from '../data/events.js';
 const DIFFICULTY_PAY = { kid: 0.7, easy: 0.7, normal: 1, hard: 1.35, expert: 1.7 };
 const PLACE_XP = [130, 90, 60, 35, 20, 10];
 /** Share of the points scored on the road that turns into credits. */
-export const SCORE_CREDITS = 0.25;
-export const SCORE_CREDITS_MAX = 2500;
+export const SCORE_CREDITS = 0.15;
+export const SCORE_CREDITS_MAX = 1500;
 export const scoreCredits = (score) => Math.min(SCORE_CREDITS_MAX, Math.round((score * SCORE_CREDITS) / 5) * 5);
 export const levelUpCredits = (level) => 500 + 100 * level;
 /** Winning again and again pays up to a quarter more. */

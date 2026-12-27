@@ -5,9 +5,9 @@ on:
   pull_request:
 
 jobs:
-  test:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,15 +17,41 @@ jobs:
         run: node tools/precache.mjs && git diff --exit-code sw.js
       - name: Unit tests
         run: npm test
+
+  # The real game in headless Chromium, split so the parts run side by side.
+  e2e:
+    name: ${{ matrix.script }} (${{ matrix.sections }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { script: smoke, sections: 'landscape,desktop,portrait,tilt' }
+          - { script: smoke, sections: 'players,assist,badges,offline' }
+          - { script: smoke, sections: 'garage,races' }
+          - { script: smoke, sections: 'maps,perf' }
+          - { script: content, sections: 'worlds-a,modes-a' }
+          - { script: content, sections: 'worlds-b,modes-b' }
+          - { script: content, sections: 'modes-c,modes-d,saves' }
+          - { script: content, sections: 'cars-a,cars-b,cars-c' }
+          - { script: content, sections: 'packs' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       # Playwright is a CI-only tool; the game itself has no dependencies.
       - name: Install headless Chromium
         run: npm install --no-save playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: End-to-end tests
-        run: node tests/e2e/smoke.mjs e2e-shots
+        env:
+          E2E: ${{ matrix.sections }}
+        run: node tests/e2e/${{ matrix.script }}.mjs e2e-shots
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-screenshots
+          name: e2e-screenshots-${{ strategy.job-index }}
           path: e2e-shots
           if-no-files-found: ignore

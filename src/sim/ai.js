@@ -8,15 +8,16 @@ import { HAZARDS, hazardPose } from '../world/hazards.js';
 
 export const DIFFICULTY = {
   // Little Driver races: one step below the event's own level.
-  kid: { skill: 0.8, corner: 0.72, nitro: 0.2 },
-  easy: { skill: 0.86, corner: 0.8, nitro: 0.4 },
-  normal: { skill: 0.93, corner: 0.9, nitro: 0.7 },
-  hard: { skill: 0.985, corner: 0.97, nitro: 1 },
-  expert: { skill: 1.02, corner: 1, nitro: 1 },
+  // `refill` is nitro per second: rivals don't collect it on the road, so
+  // this stands for the stars and stunts a driver of that level would get.
+  kid: { skill: 0.8, corner: 0.72, nitro: 0.2, refill: 0.05 },
+  easy: { skill: 0.86, corner: 0.8, nitro: 0.4, refill: 0.05 },
+  normal: { skill: 0.93, corner: 0.9, nitro: 0.8, refill: 0.08 },
+  hard: { skill: 0.99, corner: 0.98, nitro: 1, refill: 0.17 },
+  expert: { skill: 1.03, corner: 1, nitro: 1, refill: 0.26 },
 };
 /** The next easier AI level (for Little Driver races). */
 export const EASIER = { kid: 'kid', easy: 'kid', normal: 'easy', hard: 'normal', expert: 'normal' };
-const NITRO_REGEN = 0.05; // AI tanks refill slowly (they don't score tricks)
 const RUBBER_BAND = 9000; // sim units of gap before catch-up/slow-down kicks in
 
 export class AIDriver {
@@ -67,7 +68,7 @@ export class AIDriver {
     const p = this.body.p;
     const car = this.body.car;
     const h = car.handling;
-    p.nitroFuel = Math.min(1, p.nitroFuel + NITRO_REGEN * dt);
+    p.nitroFuel = Math.min(1, p.nitroFuel + this.level.refill * dt);
 
     // --- Look ahead along the track -------------------------------------
     const look = Math.max(4000, p.speed * 1.3);
@@ -88,9 +89,10 @@ export class AIDriver {
     if (gap > RUBBER_BAND) skill *= 0.93; // well ahead: ease off a little
     else if (gap < -RUBBER_BAND) skill *= 1.05; // well behind: try harder
     let target = h.maxSpeed * skill;
+    let spMax = 9;
     if (maxCurve > 0.05) {
       // Lateral demand curve * sp^2 * centrifugal must stay within grip.
-      const spMax = Math.sqrt((h.steerSpeed * this.level.corner * 0.85) / (maxCurve * h.centrifugal));
+      spMax = Math.sqrt((h.steerSpeed * this.level.corner * 0.85) / (maxCurve * h.centrifugal));
       target = Math.min(target, spMax * h.maxSpeed);
     }
     o.throttle = p.speed < target ? 1 : 0;
@@ -145,13 +147,15 @@ export class AIDriver {
     const push = (seg.curve * sp * Math.abs(sp) * h.centrifugal * (1 - (seg.bankAssist || 0))) / h.steerSpeed;
     o.steer = p.airborne ? 0 : clamp((tx - p.x) * 2.6 - (p.latVel - push * h.steerSpeed) * 0.25 + push, -1, 1);
 
-    // --- Nitro on straights ----------------------------------------------
+    // --- Nitro on straights and through bends the car can take that fast --
     this.nitroTimer = (this.nitroTimer ?? 0) - dt;
     if (this.nitroTimer <= 0) {
       this.nitroTimer = 1;
       this.wantsNitro = this.rand() < this.level.nitro;
     }
-    o.nitro = this.wantsNitro && maxCurve < 0.6 && sp > 0.6 && p.nitroFuel > 0.25 && !p.airborne;
+    // Once lit, it burns until the tank is nearly empty.
+    const room = maxCurve < 0.6 || sp * 1.15 < spMax;
+    o.nitro = this.wantsNitro && room && sp > 0.6 && p.nitroFuel > (o.nitro ? 0.04 : 0.25) && !p.airborne;
     return o;
   }
 

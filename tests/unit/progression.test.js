@@ -315,7 +315,7 @@ test('campaign: the event of the day pays its prize once, tokens and shortcuts t
   assert.ok(C.shortcut('neon-tokyo-1', 1) && !C.shortcut('neon-tokyo-1', 1));
   assert.ok(s.progress.points - p0 >= 650);
   assert.equal(C.finishRoam({ score: 0, km: 0 }).credits, 0);
-  assert.ok(C.finishRoam({ score: 8000, km: 4 }).credits === 2000);
+  assert.ok(C.finishRoam({ score: 8000, km: 4 }).credits === 1200);
 });
 
 test('campaign: rivals and world gates', () => {
