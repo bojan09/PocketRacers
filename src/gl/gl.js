@@ -170,7 +170,7 @@ precision mediump float;
 
 // The lit shader comes in variants selected with #defines:
 //   INSTANCED  per-instance position/yaw/scale (world props)
-//   CAR        car paint: metallic base, clear coat and livery patterns
+//   CAR        car paint: finishes, clear coat, wrap texture and neon
 //   LOW        weak devices: one detail lookup, no shadow filtering
 export const LIT_VS = `
 attribute vec3 aPos;
@@ -196,6 +196,7 @@ varying vec3 vWorld;
 varying vec4 vShadow;
 #ifdef CAR
 varying vec3 vLocal;
+varying vec3 vLocalN;
 #endif
 void main() {
 #ifdef INSTANCED
@@ -214,6 +215,7 @@ void main() {
 #endif
 #ifdef CAR
   vLocal = aPos;
+  vLocalN = aNormal.xyz;
 #endif
   vMat = vec4(aMat.xyz, aNormal.w);
 #ifdef CAR
@@ -259,9 +261,12 @@ varying vec3 vWorld;
 varying vec4 vShadow;
 #ifdef CAR
 varying vec3 vLocal;
-uniform vec3 uAccent;
-uniform vec3 uStripe;
-uniform vec4 uLivery; // pattern, half width, belt height, half length
+varying vec3 vLocalN;
+uniform sampler2D uWrap; // patterns and stickers, see render3d/wrap.js
+uniform vec4 uWrapBox; // nose z, length, height, half width
+uniform vec2 uWrapOn; // wrap present, ride height
+uniform vec4 uFinish; // gloss, metal, colour shift, inner glow
+uniform vec3 uNeon;
 #endif
 
 vec3 skyColour(vec3 d) {
@@ -300,28 +305,17 @@ float shadowAt(vec4 sp, float ndl) {
 }
 
 #ifdef CAR
-float band(float v, float a, float b) {
-  return smoothstep(a - 0.008, a + 0.008, v) * (1.0 - smoothstep(b - 0.008, b + 0.008, v));
-}
-// Livery patterns painted over the body colour in the car's own space.
-vec3 livery(vec3 base, vec3 n) {
-  float k = uLivery.x;
-  float ax = abs(vLocal.x);
-  float hw = uLivery.y;
-  float up = smoothstep(0.25, 0.45, vLocal.y / uLivery.z);
-  if (k < 1.5) return mix(base, uStripe, band(ax, hw * 0.09, hw * 0.3) * up); // racing
-  if (k < 2.5) { // tri: one wide centre band with thin edges
-    base = mix(base, uAccent, (1.0 - smoothstep(hw * 0.2, hw * 0.2 + 0.016, ax)) * up);
-    return mix(base, uStripe, band(ax, hw * 0.25, hw * 0.31) * up);
-  }
-  if (k < 3.5) { // side: a rising flash along the flank
-    float h = vLocal.y - uLivery.z * (0.62 + 0.16 * vLocal.z / uLivery.w);
-    return mix(base, uStripe, band(h, -0.07, 0.07) * smoothstep(hw * 0.55, hw * 0.62, ax));
-  }
-  if (k < 4.5) return mix(base, uAccent, smoothstep(uLivery.z * 1.02 - 0.01, uLivery.z * 1.02 + 0.01, vLocal.y)); // two-tone
-  if (k < 5.5) return mix(uAccent, base, smoothstep(uLivery.z * 0.6 - 0.01, uLivery.z * 0.6 + 0.01, vLocal.y)); // lower
-  float d = vLocal.z + vLocal.y * 0.7; // split: raked colour change
-  return mix(uAccent, base, smoothstep(-0.01, 0.01, d));
+// The wrap is projected from the sides and from above (unfolding over the
+// nose and tail), blending where the body curves from one to the other.
+vec4 wrapAt(vec3 p, vec3 n) {
+  float L = uWrapBox.y;
+  float H = uWrapBox.z;
+  float h = clamp((p.y - uWrapOn.y) / H, 0.0, 1.0);
+  float u = p.z - uWrapBox.x;
+  float fold = smoothstep(0.35, 0.9, abs(n.z)) * sign(n.z) * (1.0 - h) * H;
+  vec4 top = texture2D(uWrap, vec2((u + fold + H) / (L + 2.0 * H), 0.81 + 0.186 * clamp(p.x / uWrapBox.w, -1.0, 1.0)));
+  vec4 side = texture2D(uWrap, vec2(u / L, (p.x > 0.0 ? 0.616 : 0.306) - 0.302 * h));
+  return mix(top, side, smoothstep(0.52, 0.64, abs(n.x)));
 }
 #endif
 
@@ -343,7 +337,20 @@ void main() {
   float metal = vMat.z;
   vec3 base = vColor.rgb * uTint;
 #ifdef CAR
-  if (uLivery.x > 0.5 && vMat.y > 0.5) base = livery(base, n);
+  float inner = 0.0;
+  if (uWrapOn.x > 0.5) {
+    vec4 w = wrapAt(vLocal, normalize(vLocalN)) * step(0.9, vMat.y);
+    base = base * (1.0 - w.a) + w.rgb * uTint;
+  }
+  if (vMat.y > 0.3) { // painted panels
+    spec = uFinish.x;
+    metal = uFinish.y;
+    inner = uFinish.w;
+    if (uFinish.z > 0.0) { // colour that turns with the viewing angle
+      float turn = 1.0 - max(dot(n, V), 0.0);
+      base = mix(base, base.brg * 0.8 + 0.12, smoothstep(0.1, 0.75, turn) * uFinish.z);
+    }
+  }
 #else
   float d1 = texture2D(uDetail, vWorld.xz * 0.29).r;
 #ifdef LOW
@@ -386,7 +393,13 @@ void main() {
     col += base * uSunColor * pow(ndh, 14.0) * metal * 0.7 * sh;
 #endif
   }
+#ifdef CAR
+  col += base * inner;
+  // Neon strips take their colour from the car (it may pulse).
+  col = mix(col, (vMat.y > 0.2 && vMat.y < 0.3 ? uNeon : vColor.rgb) * 1.25, vColor.a);
+#else
   col = mix(col, vColor.rgb * 1.25, vColor.a);
+#endif
   float dist = length(vRel);
   float f = clamp((dist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
   f = f * f * (3.0 - 2.0 * f);
@@ -461,6 +474,24 @@ void main() {
 }`;
 
 /** Tileable procedural detail texture: R = fine grain, G = large patches. */
+/**
+ * Mipmapped texture from a canvas with see-through parts (vehicle wraps).
+ */
+export function createWrapTexture(gl, canvas) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  return tex;
+}
+
 export function createDetailTexture(gl, size = 256) {
   const c = document.createElement('canvas');
   c.width = c.height = size;

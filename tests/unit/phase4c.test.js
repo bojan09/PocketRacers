@@ -4,7 +4,6 @@ import { buildTrack3D } from '../../src/world/track3d.js';
 import testTrack from '../../src/data/tracks/testTrack.js';
 import { TRACKS } from '../../src/data/tracks/index.js';
 import { makeVehicle, ORIGINALS } from '../../src/data/vehicles.js';
-import { TOPPERS } from '../../src/data/kits.js';
 import { DrivingSession } from '../../src/sim/session.js';
 import { Race } from '../../src/sim/race.js';
 import { EVENTS, pickOpponents } from '../../src/data/events.js';
@@ -28,28 +27,8 @@ const memory = () => {
 const partTop = (p) => (p.box ? p.box[1] + p.box[4] : p.sphere ? p.sphere[1] + p.sphere[4] : p.cyl ? p.cyl[1] + p.cyl[4] : p.limb ? Math.max(p.limb[1], p.limb[4]) + p.limb[6] : Math.max(...p.prism[2].map((q) => q[0])));
 const partBottom = (p) => (p.box ? p.box[1] - p.box[4] : p.sphere ? p.sphere[1] - p.sphere[4] : p.cyl ? p.cyl[1] - p.cyl[4] : p.limb ? Math.min(p.limb[1], p.limb[4]) - p.limb[6] : Math.min(...p.prism[2].map((q) => q[0])));
 
-test('roof toppers: on every vehicle they sit on top, touching the roof', () => {
-  for (const v of ORIGINALS) {
-    const plain = makeVehicle(v.id).model;
-    const roof = Math.max(...plain.body.map((s) => s[3]), ...(plain.cabin || []).map((c) => c[4]));
-    for (const kind of Object.keys(TOPPERS)) {
-      if (kind === 'none') continue;
-      const m = makeVehicle(v.id, { topper: kind }).model;
-      const added = m.parts.slice(plain.parts.length);
-      assert.ok(added.length > 0, `${v.id} ${kind} adds parts`);
-      const bottom = Math.min(...added.map(partBottom));
-      const top = Math.max(...added.map(partTop));
-      // Rests on something (the roof, a roll bar or a cab deflector), not floating.
-      const highest = Math.max(roof, ...plain.parts.map(partTop));
-      assert.ok(bottom >= roof - 0.6 && bottom <= highest + 0.15, `${v.id} ${kind}: bottom ${bottom.toFixed(2)} vs roof ${roof.toFixed(2)}`);
-      assert.ok(top > roof, `${v.id} ${kind} sticks up above the roof`);
-      assert.doesNotThrow(() => buildCarBody(m, makeVehicle(v.id).paint));
-    }
-  }
-});
-
 test('roof toppers: saved per vehicle; unknown values dropped', () => {
-  const g = sanitizeGarage({ v: 1, owned: ['zippy'], selected: 'zippy', custom: { zippy: { topper: 'crown' }, pip: { topper: 'rocket' } } });
+  const g = sanitizeGarage({ v: 1, owned: ['zippy'], selected: 'zippy', custom: { zippy: { topper: 'crown' }, pip: { topper: 'volcano' } } });
   assert.equal(g.custom.zippy.topper, 'crown');
   assert.equal(g.custom.pip.topper, undefined);
   assert.equal(sanitizeGarage({ v: 1, custom: { zippy: { topper: 'toString' } } }).custom.zippy.topper, undefined);

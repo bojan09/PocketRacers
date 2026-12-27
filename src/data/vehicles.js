@@ -6,8 +6,10 @@
 
 import { FAMILIES, familyHandling, familyInfo, scaleModel } from './vehicleFamilies.js';
 import { FLEET, RARITIES, RARITY_COLOURS } from './fleet.js';
-import { LIVERIES, RIM_STYLES, wheelSize } from '../render3d/carModel.js';
-import { applyKit, KIT_OPTIONS, NEON_COLOURS, TINTS, TOPPERS } from './kits.js';
+import { wheelSize } from '../render3d/carModel.js';
+import { wrapSpec } from '../render3d/wrap.js';
+import { MOUNTS } from './mounts.js';
+import { FINISHES, KIT, LOOK_KEYS, PATTERNS, RIDE_HEIGHTS, TINTS, TYRES, kitSlots } from './looks.js';
 
 const UNITS_PER_METRE = 240;
 
@@ -116,16 +118,6 @@ export { RARITIES, RARITY_COLOURS };
 export const VEHICLE_BY_ID = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
 export const DEFAULT_VEHICLE = 'zippy';
 
-// Customisation choices offered in the garage.
-export const PAINT_SWATCHES = ['#ff4d5e', '#ff8c42', '#ffbe0b', '#ffe14d', '#8ac926', '#06d6a0', '#2ec4b6', '#4cc9f0', '#2b6fd6', '#7b5cff', '#c77dff', '#ff006e', '#f4f6fa', '#9aa5b1', '#3a3f4b', '#1b1f3b'];
-export const RIM_SWATCHES = ['#dfe7f0', '#c9d3de', '#ffd23f', '#ff4d5e', '#2ec4b6', '#4cc9f0', '#7b5cff', '#1b1f3b'];
-export const RIDE_HEIGHTS = { low: -0.04, stock: 0, lifted: 0.08, max: 0.16 };
-/** Wheel designs for the Blender-built vehicles (see assets/models/wheels.glb). */
-export const WHEEL_STYLES = ['stock', 'five', 'twin', 'mesh', 'turbine', 'dish', 'steelie', 'wire', 'rally', 'beadlock', 'aero', 'blade', 'ring', 'star', 'candy'];
-/** Wheel choices for a vehicle. */
-export const rimChoices = (v) => (v.glb ? WHEEL_STYLES : RIM_STYLES);
-export { LIVERIES, RIM_STYLES, KIT_OPTIONS, NEON_COLOURS, TINTS };
-
 // Performance upgrades: 5 levels each, bought with points per vehicle.
 export const UPGRADES = ['engine', 'turbo', 'tyres', 'nitro'];
 export const UPGRADE_MAX = 5;
@@ -157,28 +149,48 @@ export function upgradedHandling(v, up = {}) {
   };
 }
 
-const familyRims = {};
-function defaultRim(v) {
-  if (v.glb) return 'stock';
-  const key = `${v.family}:${JSON.stringify(v.opts || {})}`;
-  if (!(key in familyRims)) familyRims[key] = FAMILIES[v.family].build(v.opts || {}).wheels.rimStyle || 'spokes';
-  return v.rimStyle || familyRims[key];
-}
-
-/** The paint/livery/rims a vehicle shows: its defaults, overridden by the player's choices. */
+/** What a vehicle wears: its factory look, overridden by the player's choices. */
 export function resolveLook(v, custom = {}) {
-  return {
+  const or = (key) => custom[key] || LOOK_KEYS[key].first;
+  const [wall, tread] = TYRES[or('tyre')] || TYRES.black;
+  const look = {
     body: custom.body || v.paint.body,
     accent: custom.accent || v.paint.accent,
     stripe: custom.stripe || v.paint.stripe,
     rim: custom.rim || v.paint.rim,
-    tire: '#23262d',
+    finish: FINISHES[custom.finish] ? custom.finish : 'gloss',
+    wall,
+    tread,
     glass: TINTS[custom.tint] || TINTS.clear,
-    livery: custom.livery || v.livery || 'clean',
-    rimStyle: custom.rimStyle || defaultRim(v),
+    lamp: or('lamp'),
+    livery: PATTERNS[custom.livery] ? custom.livery : v.livery || 'clean',
+    rimStyle: or('rimStyle'),
     ride: (custom.ride !== undefined ? RIDE_HEIGHTS[custom.ride] : v.ride) || 0,
     glow: v.paint.glow || '#7ce7ff',
+    neon: custom.neon && custom.neon !== 'none' ? custom.neon : null,
+    neonMode: or('neonMode'),
+    flame: or('flame'),
+    smoke: or('smoke'),
+    stSize: or('stSize'),
+    num: custom.num ?? defaultNumber(v),
+    numStyle: or('numStyle'),
   };
+  for (const k of ['stDoor', 'stRear', 'stHood', 'stRoof']) look[k] = custom[k] || 'none';
+  return look;
+}
+
+/** Race number a vehicle starts with. */
+export function defaultNumber(v) {
+  let n = 0;
+  for (const c of v.id) n = (n * 31 + c.charCodeAt(0)) % 97;
+  return n + 1;
+}
+
+/** Bolt-on parts fitted, by slot (only slots this vehicle has room for). */
+function resolveKit(v, custom) {
+  const out = {};
+  for (const slot of kitSlots(v)) if (Object.hasOwn(KIT[slot].options, custom[slot] || '')) out[slot] = custom[slot];
+  return out;
 }
 
 /**
@@ -187,6 +199,10 @@ export function resolveLook(v, custom = {}) {
  * brightest channel is full.
  */
 export function nitroColour(look) {
+  if (look.flame?.[0] === '#') {
+    const n = parseInt(look.flame.slice(1), 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
   const rgb = (hex) => {
     const n = parseInt(hex.slice(1), 16);
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
@@ -212,7 +228,10 @@ export function makeVehicle(id, custom = {}, upgrades = {}) {
   const v = VEHICLE_BY_ID[id] || VEHICLE_BY_ID[DEFAULT_VEHICLE];
   const fam = familyInfo(v.family);
   if (v.glb) return makeFleetVehicle(v, fam, custom, upgrades);
-  const model = applyKit(scaleModel(fam.build(v.opts || {}), v.scale || [1, 1, 1]), v, custom);
+  const model = scaleModel(fam.build(v.opts || {}), v.scale || [1, 1, 1]);
+  const kit = resolveKit(v, custom);
+  if (kit.spoiler && kit.spoiler !== 'stock') model.spoiler = undefined;
+  const paint = resolveLook(v, custom);
   const halfWidth = Math.max(...model.body.map((s) => s[1]), ...model.wheels.positions.map((p, i) => Math.abs(p[0]) + wheelSize(model.wheels, i).width / 2));
   const length = model.body[model.body.length - 1][0] - model.body[0][0];
   return {
@@ -225,12 +244,16 @@ export function makeVehicle(id, custom = {}, upgrades = {}) {
     lengthWorld: Math.round(length * UNITS_PER_METRE * 0.94),
     handling: upgradedHandling(v, upgrades),
     model,
-    paint: resolveLook(v, custom),
+    kit,
+    mounts: MOUNTS[v.id],
+    paint,
+    wrap: wrapSpec(v, paint),
   };
 }
 
 function makeFleetVehicle(v, fam, custom, upgrades) {
   const m = v.meta;
+  const paint = resolveLook(v, custom);
   const big = Math.max(0, m.rear - m.front - 5) * 0.06 + Math.max(0, m.height - 1.7) * 0.18;
   return {
     id: v.id,
@@ -243,9 +266,10 @@ function makeFleetVehicle(v, fam, custom, upgrades) {
     handling: upgradedHandling(v, upgrades),
     glb: v.glb,
     meta: m,
-    topper: Object.hasOwn(TOPPERS, custom.topper) ? custom.topper : 'none',
-    neon: custom.neon && custom.neon !== 'none' ? custom.neon : null,
-    paint: resolveLook(v, custom),
+    kit: resolveKit(v, custom),
+    mounts: MOUNTS[v.id],
+    paint,
+    wrap: wrapSpec(v, paint),
   };
 }
 

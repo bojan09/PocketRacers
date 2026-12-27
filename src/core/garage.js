@@ -2,15 +2,15 @@
 // vehicle's customisation. Versioned and validated on load so a corrupted or
 // older save never breaks the game.
 
-import { VEHICLE_BY_ID, VEHICLES, DEFAULT_VEHICLE, LIVERIES, rimChoices, RIDE_HEIGHTS, KIT_OPTIONS, NEON_COLOURS, TINTS, UPGRADES, UPGRADE_MAX, upgradeCost } from '../data/vehicles.js';
-import { kitSlots, TOPPERS } from '../data/kits.js';
+import { VEHICLE_BY_ID, VEHICLES, DEFAULT_VEHICLE, UPGRADES, UPGRADE_MAX, upgradeCost } from '../data/vehicles.js';
+import { cleanLook } from '../data/looks.js';
+import { isPrize } from '../data/unlocks.js';
 
 const KEY = 'pocketracers.garage';
 const VERSION = 1;
-const HEX = /^#[0-9a-f]{6}$/i;
 
 export function freshGarage() {
-  return { v: VERSION, selected: DEFAULT_VEHICLE, owned: VEHICLES.filter((v) => v.price === 0).map((v) => v.id), custom: {}, upgrades: {} };
+  return { v: VERSION, selected: DEFAULT_VEHICLE, owned: VEHICLES.filter((v) => v.price === 0 && !isPrize(v)).map((v) => v.id), custom: {}, upgrades: {} };
 }
 
 /** Clean an untrusted save object into a valid garage state. */
@@ -21,16 +21,7 @@ export function sanitizeGarage(raw) {
   if (raw.custom && typeof raw.custom === 'object') {
     for (const [id, c] of Object.entries(raw.custom)) {
       if (!VEHICLE_BY_ID[id] || !c || typeof c !== 'object') continue;
-      const clean = {};
-      for (const k of ['body', 'accent', 'stripe', 'rim']) if (typeof c[k] === 'string' && HEX.test(c[k])) clean[k] = c[k];
-      if (LIVERIES.includes(c.livery)) clean.livery = c.livery;
-      if (rimChoices(VEHICLE_BY_ID[id]).includes(c.rimStyle)) clean.rimStyle = c.rimStyle;
-      if (c.ride in RIDE_HEIGHTS) clean.ride = c.ride;
-      for (const slot of kitSlots(VEHICLE_BY_ID[id])) if (KIT_OPTIONS[slot].includes(c[slot])) clean[slot] = c[slot];
-      if (NEON_COLOURS.includes(c.neon)) clean.neon = c.neon;
-      if (c.tint in TINTS) clean.tint = c.tint;
-      if (Object.hasOwn(TOPPERS, c.topper)) clean.topper = c.topper;
-      g.custom[id] = clean;
+      g.custom[id] = cleanLook(VEHICLE_BY_ID[id], c);
     }
   }
   if (raw.upgrades && typeof raw.upgrades === 'object') {
@@ -76,8 +67,14 @@ export class Garage {
 
   setCustom(id, key, value) {
     if (!VEHICLE_BY_ID[id]) return;
-    this.state.custom[id] = { ...this.custom(id), [key]: value };
-    this.state = sanitizeGarage(this.state);
+    this.setLook(id, { [key]: value });
+  }
+
+  /** Replace several choices (or, with `all`, the whole look) at once. */
+  setLook(id, look, all = false) {
+    const v = VEHICLE_BY_ID[id];
+    if (!v) return;
+    this.state.custom[id] = cleanLook(v, all ? look : { ...this.custom(id), ...look });
     this.save();
   }
 
@@ -112,11 +109,19 @@ export class Garage {
   /** Spend points from `progress` to unlock a vehicle. */
   unlock(id, progress) {
     const v = VEHICLE_BY_ID[id];
-    if (!v || this.owns(id)) return false;
+    if (!v || this.owns(id) || isPrize(v)) return false;
     if (!progress.spend(v.price)) return false;
     this.state.owned.push(id);
     this.save();
     progress.save();
+    return true;
+  }
+
+  /** Hand over a prize vehicle (or a gift). Returns false if already owned. */
+  award(id) {
+    if (!VEHICLE_BY_ID[id] || this.owns(id)) return false;
+    this.state.owned.push(id);
+    this.save();
     return true;
   }
 

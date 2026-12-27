@@ -15,7 +15,8 @@ import bpy
 import glb
 import kit
 
-PACKS = ['neon_tokyo', 'desert_outlaws', 'arctic_rush', 'tropical_paradise', 'industrial_mayhem', 'cyber_metropolis', 'alpine_legends', 'volcanic_inferno', 'retro_arcade', 'lunar_speedway']
+# 'accessories' is the garage's bolt-on parts; it shares this pipeline.
+PACKS = ['accessories', 'neon_tokyo', 'desert_outlaws', 'arctic_rush', 'tropical_paradise', 'industrial_mayhem', 'cyber_metropolis', 'alpine_legends', 'volcanic_inferno', 'retro_arcade', 'lunar_speedway']
 
 
 def model(fn, lod):
@@ -41,10 +42,15 @@ def build_pack(name, only, opts, b):
         big = max(dim)
         if opts.get('glb'):
             reach = min(6.0, max(0.7, big * 0.14))
-            meshes[pn] = glb.mesh_arrays(ob, reach=reach, ground=pn not in ('token', 'hook'), floor=0.3)
+            ground = pn not in ('token', 'hook') and wid != 'accessories'
+            meshes[pn] = glb.mesh_arrays(ob, reach=reach, ground=ground, floor=0.3)
+            if wid == 'accessories':
+                obs.append((ob, dim, lo, hi))
+                sizes[pn] = [round(max(abs(lo[0]), abs(hi[0]), abs(lo[1]), abs(hi[1])), 2), round(hi[2], 2)]
+                continue
             far = model(fn, 1)
             o1 = far.object(pn + '_far', far.sharp + 10)
-            meshes[pn + '_far'] = glb.mesh_arrays(o1, reach=reach, ground=pn not in ('token', 'hook'), floor=0.3)
+            meshes[pn + '_far'] = glb.mesh_arrays(o1, reach=reach, ground=ground, floor=0.3)
             bpy.data.objects.remove(o1)
         # Half-width of the footprint (for spacing) and height, in metres.
         sizes[pn] = [round(max(abs(lo[0]), abs(hi[0]), abs(lo[1]), abs(hi[1])), 2), round(hi[2], 2)]
@@ -61,13 +67,13 @@ def build_pack(name, only, opts, b):
         row = max(row, dim[1])
     if opts.get('glb'):
         os.makedirs(os.path.join(b.OUT, 'worlds'), exist_ok=True)
-        info = glb.write_glb(os.path.join(b.OUT, 'worlds', f'{wid}.glb'), meshes)
+        info = glb.write_glb(os.path.join(b.OUT, '' if wid == 'accessories' else 'worlds', f'{wid}.glb'), meshes)
         with open(os.path.join(b.SRC, '..', 'build', f'world-{wid}.json'), 'w') as f:
             json.dump(dict(sizes=sizes, tris=info['tris'], bytes=info['bytes']), f)
         near = {k: v for k, v in info['tris'].items() if not k.endswith('_far')}
         far = {k[:-4]: v for k, v in info['tris'].items() if k.endswith('_far')}
         print(f'{wid}: {len(near)} props {info["bytes"] / 1024:.0f} KB  {time.time() - t:.0f}s')
-        print('  ', ' '.join(f'{k}:{v}/{far[k]}' for k, v in near.items()), flush=True)
+        print('  ', ' '.join(f'{k}:{v}/{far.get(k, 0)}' for k, v in near.items()), flush=True)
     if opts.get('blend'):
         d = os.path.join(b.SRC, 'worlds')
         os.makedirs(d, exist_ok=True)
@@ -92,8 +98,9 @@ def sheet(wid, obs, opts, b):
         ob.location = (0, 0, 0)
         c = [(lo[i] + hi[i]) / 2 for i in range(3)]
         s = max(dim[2] * 1.4, max(dim[0], dim[1]) * 1.05)
-        # +z (road side) is Blender -y: view from there.
-        b.shoot(cam, c, s, 180 - 28, 11, os.path.join(d, f'{ob.name}.png'))
+        # +z (road side) is Blender -y: view from there. Car parts face -z.
+        az = 28 if wid == 'accessories' and not ob.name.startswith(('wing', 'pipe')) else 180 - 28
+        b.shoot(cam, c, s, az, 11, os.path.join(d, f'{ob.name}.png'))
         ob.hide_render = True
 
 

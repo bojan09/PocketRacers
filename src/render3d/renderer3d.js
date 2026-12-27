@@ -17,6 +17,7 @@ import {
   withDefines,
   createSoftTexture,
   createDetailTexture,
+  createWrapTexture,
   createShadowMap,
   LIT_VS,
   LIT_FS,
@@ -33,7 +34,9 @@ import { makeFrame } from '../world/track3d.js';
 import { buildTerrain } from './terrain.js';
 import { buildTrackChunks } from './trackMesh.js';
 import { buildMountains, buildCloudPuffs } from './environment.js';
-import { buildFleetCar, buildOriginalCar, Suspension, WHEELS_URL } from './carMeshes.js';
+import { buildFleetCar, buildOriginalCar, Suspension, WHEELS_URL, PARTS_URL } from './carMeshes.js';
+import { paintWrap } from './wrap.js';
+import { kitPart } from '../data/looks.js';
 import { ModelStore } from './modelStore.js';
 import { windmillSails, starModel, MODEL_BUILDERS } from './models.js';
 import { MeshBuilder } from '../gl/meshBuilder.js';
@@ -57,12 +60,23 @@ const FIREWORK_COLOURS = [
 const TRAIL_LIFE = 0.5; // seconds a nitro trail sample stays visible
 const GOLD = [1, 0.82, 0.25];
 const BLACK = [0, 0, 0];
+const CREAM = [1, 1, 0.94];
+const NO_WRAP = [0, 1, 1, 1];
+
+/** Colour of the rainbow at time t (one turn every three seconds). */
+function rainbow(out, t) {
+  for (let i = 0; i < 3; i++) {
+    const k = (((t / 3 + (3 - i) / 3) % 1) + 1) % 1;
+    out[i] = Math.min(1, Math.max(0, Math.abs(k * 6 - 3) - 1)) * 0.9 + 0.1;
+  }
+  return out;
+}
 const CALM = [1, 0, 0.12];
 
 const QUALITY = {
-  high: { dprCap: 2, fogScale: 1, particles: 1, clouds: true, shadow: 2048, shadowRange: 36, shadowSoft: 1, carLod: 30, props: 1 },
-  medium: { dprCap: 1.5, fogScale: 0.85, particles: 0.6, clouds: true, shadow: 1024, shadowRange: 30, shadowSoft: 0, carLod: 18, props: 0.8 },
-  low: { dprCap: 1, fogScale: 0.65, particles: 0.3, clouds: false, shadow: 0, shadowRange: 0, carLod: 7, props: 0.55, simple: true },
+  high: { dprCap: 2, fogScale: 1, particles: 1, clouds: true, shadow: 2048, shadowRange: 36, shadowSoft: 1, carLod: 30, props: 1, wrap: [1024, 512] },
+  medium: { dprCap: 1.5, fogScale: 0.85, particles: 0.6, clouds: true, shadow: 1024, shadowRange: 30, shadowSoft: 0, carLod: 18, props: 0.8, wrap: [512, 512] },
+  low: { dprCap: 1, fogScale: 0.65, particles: 0.3, clouds: false, shadow: 0, shadowRange: 0, carLod: 7, props: 0.55, wrap: [512, 256], simple: true },
 };
 const DEG = Math.PI / 180;
 
@@ -274,17 +288,22 @@ export class Renderer3D {
    * GPU meshes for a vehicle (and the trailer it tows, if any). Blender-built
    * vehicles load their model file on demand: the returned object is usable
    * at once and fills in when the file arrives.
+   * @param big  give its wrap the sharper texture (the player's own car)
    */
-  vehicleMeshes(def) {
+  vehicleMeshes(def, big = false) {
     const wheels = this.models.peek(WHEELS_URL);
     const m = { spin: 0, springs: new Suspension() };
+    const bolted = Object.entries(def.kit || {}).some(([slot, choice]) => kitPart(slot, choice));
     const build = (w) => {
-      if (def.glb) return buildFleetCar(def, this.models.peek(def.glb), w);
-      return buildOriginalCar(def.model, def.paint, w);
+      const parts = bolted ? this.models.peek(PARTS_URL) : null;
+      if (def.glb) return buildFleetCar(def, this.models.peek(def.glb), w, parts);
+      return buildOriginalCar(def, w, parts);
     };
     this.fillVehicle(m, build(wheels));
+    if (def.wrap) m.wrap = this.paintWrap(def.wrap, big);
     const waits = [];
     if (!wheels) waits.push(this.wheelsReady);
+    if (bolted && !this.models.peek(PARTS_URL)) waits.push(this.models.load(PARTS_URL, { pin: true }));
     if (def.glb && !m.ready) waits.push(this.models.load(def.glb));
     if (waits.length) {
       m.loading = Promise.all(waits).then(() => {
@@ -296,7 +315,7 @@ export class Renderer3D {
     }
     const tow = def.model?.tow;
     if (tow) {
-      const t = this.vehicleMeshes({ model: tow.trailer, paint: { ...def.paint, livery: 'clean' } });
+      const t = this.vehicleMeshes({ model: tow.trailer, paint: { ...def.paint, neon: null } });
       t.hitch = tow.hitch;
       // Distance from the hitch to the middle of the trailer's axles.
       t.L = tow.trailer.wheels.positions.reduce((q, w) => q + w[1], 0) / tow.trailer.wheels.positions.length;
@@ -305,6 +324,16 @@ export class Renderer3D {
       m.trailer = t;
     }
     return m;
+  }
+
+  /** Patterns and stickers of one vehicle as a texture. */
+  paintWrap(spec, big) {
+    const size = this.quality.wrap[big ? 0 : 1];
+    const c = (this.wrapCanvas ||= document.createElement('canvas'));
+    c.width = c.height = size;
+    paintWrap(c.getContext('2d'), spec, size);
+    this.gl.activeTexture(this.gl.TEXTURE0);
+    return createWrapTexture(this.gl, c);
   }
 
   /** Upload a vehicle's CPU meshes into `m`. */
@@ -342,11 +371,14 @@ export class Renderer3D {
     if (!m) return;
     m.freed = true;
     this.emptyVehicle(m);
+    if (m.wrap) this.gl.deleteTexture(m.wrap);
+    m.wrap = null;
     if (m.trailer) this.freeVehicleMeshes(m.trailer);
   }
 
   /** Fetch the model files of vehicles about to appear (loading screens). */
   preloadVehicles(defs) {
+    if (defs.some((d) => Object.entries(d?.kit || {}).some(([k, c]) => kitPart(k, c)))) this.models.load(PARTS_URL, { pin: true });
     return Promise.all([this.wheelsReady, ...defs.filter((d) => d?.glb).map((d) => this.models.load(d.glb))]);
   }
 
@@ -464,7 +496,8 @@ export class Renderer3D {
     this.freeVehicleMeshes(this.player);
     this.carDef = def;
     this.nitroCol = def.paint ? nitroColour(def.paint) : [0.4, 0.8, 1];
-    this.player = this.vehicleMeshes(def);
+    this.smokeCol = def.paint?.smoke?.[0] === '#' ? hexToRgb(def.paint.smoke) : null;
+    this.player = this.vehicleMeshes(def, true);
     this.playerSprings.reset();
   }
 
@@ -1077,9 +1110,9 @@ export class Renderer3D {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.BLEND);
-    this.drawSky(pal);
+    this.drawSky(this.studio.hall);
     this.beginLit(eye, sm, pal);
-    this.setFog(d * 1.6, d * 4.5);
+    this.setFog(d * 1.05, d * 3.4);
     mat4.identity(this.tmp);
     mat4.scale(this.tmp, this.tmp, (size * 0.62) / 3.6);
     this.drawLit(this.studio.floor, this.tmp);
@@ -1101,7 +1134,7 @@ export class Renderer3D {
     });
     this.trailCount = 0;
     this.particles.update(dt);
-    const nc = a.neon;
+    const nc = this.neonNow(a);
     const glow = nc
       ? [{ x: 0, y: 0.03, z: 0, rx: [c * a.halfWidth * 1.7, 0, -sn * a.halfWidth * 1.7], rz: [-sn * a.length * 0.62, 0, -c * a.length * 0.62], r: nc[0], g: nc[1], b: nc[2], a: 0.85 }]
       : null;
@@ -1112,35 +1145,52 @@ export class Renderer3D {
     this.drawOverlay(dt);
   }
 
+  /** Garage stage: a dark hall with a lit turntable. */
   buildStudio() {
-    const floor = new MeshBuilder().material(0.35, 0.15);
-    const floorCol = [0.6, 0.64, 0.8];
-    const ring = (mb, r0, r1, y, col, emissive = 0, n = 48) => {
+    const ring = (mb, r0, r1, y, col, emissive = 0, n = 64) => {
       for (let i = 0; i < n; i++) {
         const a0 = (i / n) * Math.PI * 2;
         const a1 = ((i + 1) / n) * Math.PI * 2;
         mb.quad([Math.cos(a0) * r0, y, Math.sin(a0) * r0], [Math.cos(a0) * r1, y, Math.sin(a0) * r1], [Math.cos(a1) * r1, y, Math.sin(a1) * r1], [Math.cos(a1) * r0, y, Math.sin(a1) * r0], col, emissive);
       }
     };
-    ring(floor, 0, 4.2, -0.005, floorCol);
-    ring(floor, 4.2, 200, -0.005, floorCol);
-    // Turntable: a dark disc with a glowing rim and a few rings.
-    const table = new MeshBuilder().material(0.8, 0.1);
-    ring(table, 0, 3.6, 0.0, [0.17, 0.19, 0.3]);
-    ring(table, 3.6, 3.75, 0.004, [0.3, 0.95, 0.9], 0.85);
-    for (const r of [1.4, 2.5]) ring(table, r, r + 0.03, 0.003, [0.32, 0.36, 0.55]);
-    const pal = {
-      fog: [0.58, 0.63, 0.86],
-      sun: [1.0, 0.97, 0.92],
+    const floor = new MeshBuilder().material(0.25, 0.25);
+    ring(floor, 0, 200, -0.03, [0.2, 0.215, 0.25]);
+    // Painted bay lines running away behind the stage.
+    for (let i = -6; i <= 6; i++) {
+      if (!i) continue;
+      const x = i * 5.2;
+      floor.quad([x - 0.05, -0.02, -40], [x + 0.05, -0.02, -40], [x + 0.05, -0.02, 14], [x - 0.05, -0.02, 14], [0.42, 0.44, 0.5]);
+    }
+    const table = new MeshBuilder().material(0.7, 0.12);
+    ring(table, 0, 3.6, 0, [0.115, 0.125, 0.155]);
+    ring(table, 3.6, 3.66, 0.002, [1, 0.8, 0.16], 1);
+    ring(table, 3.66, 3.8, 0, [0.07, 0.075, 0.09]);
+    // Degree marks round the edge.
+    for (let i = 0; i < 48; i++) {
+      const t = (i / 48) * Math.PI * 2;
+      const [c, sn] = [Math.cos(t), Math.sin(t)];
+      const r0 = i % 4 ? 3.4 : 3.22;
+      const w = 0.012;
+      table.quad([c * r0 - sn * w, 0.003, sn * r0 + c * w], [c * 3.52 - sn * w, 0.003, sn * 3.52 + c * w], [c * 3.52 + sn * w, 0.003, sn * 3.52 - c * w], [c * r0 + sn * w, 0.003, sn * r0 - c * w], [0.4, 0.42, 0.48]);
+    }
+    const light = {
+      sun: [1.12, 1.08, 1.0],
       skySun: [0, 0, 0],
-      skyAmb: [0.36, 0.38, 0.5],
-      groundAmb: [0.22, 0.22, 0.28],
-      skyTop: [0.15, 0.17, 0.38],
-      skyHorizon: [0.58, 0.63, 0.86],
-      groundRefl: [0.3, 0.32, 0.42],
-      sunDir: normalize([0.45, 0.85, 0.35]),
+      skyAmb: [0.36, 0.38, 0.44],
+      groundAmb: [0.17, 0.17, 0.19],
+      groundRefl: [0.1, 0.105, 0.125],
+      sunDir: normalize([0.42, 0.85, 0.4]),
     };
-    return { floor: uploadMesh(this.gl, floor), table: uploadMesh(this.gl, table), pal };
+    const dark = [0.052, 0.058, 0.075];
+    return {
+      floor: uploadMesh(this.gl, floor),
+      table: uploadMesh(this.gl, table),
+      // What paint and glass reflect: bright strip lights over a dark hall.
+      pal: { ...light, fog: dark, skyTop: [0.42, 0.45, 0.52], skyHorizon: [0.2, 0.215, 0.26] },
+      // What is behind the vehicle.
+      hall: { ...light, fog: dark, skyTop: [0.035, 0.04, 0.052], skyHorizon: [0.07, 0.078, 0.1] },
+    };
   }
 
   /** Spinning stars and knock-over cones. */
@@ -1325,6 +1375,17 @@ export class Renderer3D {
     this.enabledAttribs = mask;
   }
 
+  /** Underglow colour right now: steady, breathing or cycling the rainbow. */
+  neonNow(anchors) {
+    const c = anchors.neon;
+    if (!c || anchors.neonMode === 'solid') return c;
+    const out = (anchors.neonOut ||= [0, 0, 0]);
+    if (anchors.neonMode === 'rainbow') return rainbow(out, this.time);
+    const k = 0.62 + 0.38 * Math.sin(this.time * 4);
+    for (let i = 0; i < 3; i++) out[i] = c[i] * k;
+    return out;
+  }
+
   /** Light pools: neon underglow (any time) plus night headlights and lamps. */
   collectGlows(session, f) {
     const out = this.env.night ? this.nightGlows(session, f) : (this.glowList ||= []);
@@ -1334,7 +1395,7 @@ export class Renderer3D {
       if (!anchors.neon) return;
       this.track.frame(p.z, p.x, fr);
       if (!this.near(fr.pos, 120)) return;
-      const c = anchors.neon;
+      const c = this.neonNow(anchors);
       const k = this.env.night ? 0.9 : 0.55;
       out.push({ x: fr.pos[0], y: fr.pos[1] + 0.05, z: fr.pos[2], rx: [fr.R[0] * anchors.halfWidth * 1.7, fr.R[1] * anchors.halfWidth * 1.7, fr.R[2] * anchors.halfWidth * 1.7], rz: [fr.T[0] * anchors.length * 0.62, fr.T[1] * anchors.length * 0.62, fr.T[2] * anchors.length * 0.62], r: c[0], g: c[1], b: c[2], a: k });
     };
@@ -1349,23 +1410,23 @@ export class Renderer3D {
   nightGlows(session, f) {
     const out = (this.glowList ||= []);
     out.length = 0;
-    const beam = (fr, len, width, a) => {
+    const beam = (fr, len, width, a, col = CREAM) => {
       out.push({
         x: fr.pos[0] + fr.T[0] * (len * 0.75) + fr.U[0] * 0.08,
         y: fr.pos[1] + fr.T[1] * (len * 0.75) + 0.08,
         z: fr.pos[2] + fr.T[2] * (len * 0.75) + fr.U[2] * 0.08,
         rx: [fr.R[0] * width, fr.R[1] * width, fr.R[2] * width],
         rz: [fr.T[0] * len, fr.T[1] * len, fr.T[2] * len],
-        r: 1,
-        g: 0.93,
-        b: 0.75,
+        r: col[0],
+        g: col[1] * 0.94,
+        b: col[2] * 0.8,
         a,
       });
     };
     const fr = this.frame2;
     const lift = (p) => this.track.frame(p.z, p.x, fr);
     lift(session.player);
-    beam(fr, 9, 2.6, 0.95);
+    beam(fr, 9, 2.6, 0.95, this.player.anchors.lamp);
     for (const r of session.racers) {
       lift(r.p);
       if (this.near(fr.pos, 160)) beam(fr, 8, 2.4, 0.7);
@@ -1485,16 +1546,18 @@ export class Renderer3D {
     const gl = this.gl;
     const U = this.cur.uniforms;
     const A = M.anchors;
-    const L = A.livery;
-    if (L && L[0]) {
-      gl.uniform4fv(U.uLivery, L);
-      gl.uniform3fv(U.uAccent, A.accent);
-      gl.uniform3fv(U.uStripe, A.stripe);
-    } else gl.uniform4f(U.uLivery, 0, 1, 1, 1);
+    const wrapped = M.wrap && A.wrapBox;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, wrapped ? M.wrap : this.detailTex);
+    gl.uniform1i(U.uWrap, 0);
+    gl.uniform4fv(U.uWrapBox, wrapped ? A.wrapBox : NO_WRAP);
+    gl.uniform2f(U.uWrapOn, wrapped ? 1 : 0, A.ride);
+    gl.uniform4fv(U.uFinish, A.finish);
+    gl.uniform3fv(U.uNeon, this.neonNow(A) || BLACK);
     this.drawLit(d.far ? M.bodyFar : M.body, d.body);
     if (M.extras) this.drawLit(M.extras, d.body);
     if (d.brake && M.brake) this.drawLit(M.brake, d.body);
-    gl.uniform4f(U.uLivery, 0, 1, 1, 1);
+    gl.uniform2f(U.uWrapOn, 0, 0);
     const w = this.wheelM;
     for (let i = 0; i < A.wheels.length; i++) {
       const a = A.wheels[i];
@@ -1538,6 +1601,7 @@ export class Renderer3D {
     this.updateTrail(p.nitro, carM, anchors);
     if (p.nitro) {
       // Flames in the car's own colour with a white-hot core.
+      if (this.carDef.paint?.flame === 'rainbow') this.nitroCol = rainbow([0, 0, 0], this.time * 1.7);
       const nc = this.nitroCol;
       const hot = p.super ? 0.55 : 0.25;
       const core = [nc[0] + (1 - nc[0]) * 0.75, nc[1] + (1 - nc[1]) * 0.75, nc[2] + (1 - nc[2]) * 0.75];
@@ -1559,7 +1623,7 @@ export class Renderer3D {
     if (p.sliding) {
       for (const w of rear) {
         transformPoint(P, carM, [w[0], 0.1, w[2]]);
-        if (chance(30)) this.particles.spawn('smoke', P[0], P[1], P[2], vx * 0.25 + (r() - 0.5), 0.6 + r(), vz * 0.25 + (r() - 0.5), 0.35, 1.0, 1.6);
+        if (chance(30)) this.particles.spawn('smoke', P[0], P[1], P[2], vx * 0.25 + (r() - 0.5), 0.6 + r(), vz * 0.25 + (r() - 0.5), 0.35, 1.0, 1.6, this.smokeColour());
       }
     }
     if (p.offroad && Math.abs(sp) > 0.08) {
@@ -1574,6 +1638,12 @@ export class Renderer3D {
     }
     // Tunnel lights / bridge splashes etc. come with interactions (Phase 2C).
     void inTunnel;
+  }
+
+  /** Tyre smoke in the colour picked in the garage (null = plain). */
+  smokeColour() {
+    if (this.carDef.paint?.smoke === 'rainbow') return rainbow([0, 0, 0], this.time * 1.7);
+    return this.smokeCol;
   }
 
   /** Record rear-of-car samples while boosting; old ones fade out. */

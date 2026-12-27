@@ -550,6 +550,7 @@ export class GameAudio {
       back: { type: 'triangle', notes: [700, 470], step: 0.07, len: 0.1, vol: 0.12 },
       nope: { type: 'square', notes: [220, 165], step: 0.14, len: 0.13, vol: 0.06 },
       buy: { type: 'triangle', notes: [523, 659, 784, 1047, 1319], step: 0.065, len: 0.25, vol: 0.14 },
+      random: { type: 'square', notes: [392, 587, 440, 740, 988], step: 0.05, len: 0.07, vol: 0.045 },
       open: { type: 'triangle', notes: [520, 780], step: 0.06, len: 0.1, vol: 0.12 },
     };
     const sd = SOUNDS[kind];

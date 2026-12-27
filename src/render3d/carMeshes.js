@@ -4,23 +4,25 @@
 
 import { MeshBuilder } from '../gl/meshBuilder.js';
 import { GPU_STRIDE, packVertices } from '../gl/gl.js';
-import { packMesh, fixedMaterial } from '../gl/packGlb.js';
+import { packMesh, mergePacked, fixedMaterial } from '../gl/packGlb.js';
 import { meshBounds } from '../gl/glb.js';
 import { hexToRgb } from '../gl/math.js';
-import { buildCarBody, buildWheel, addPart, wheelSize } from './carModel.js';
-import { topperParts } from '../data/kits.js';
+import { buildCarBody, buildWheel, wheelSize } from './carModel.js';
+import { FINISHES, kitPart } from '../data/looks.js';
 
 export const WHEELS_URL = 'assets/models/wheels.glb';
-/** Blender wheel used for each of the older rim styles. */
+export const PARTS_URL = 'assets/models/accessories.glb';
+/** Factory wheels of the code-built vehicles. */
 const RIM_TO_WHEEL = { spokes: 'five', star: 'star', disc: 'dish', steel: 'steelie' };
-const LIVERY_ID = { clean: 0, racing: 1, tri: 2, side: 3, twotone: 4, lower: 5, split: 6 };
+/** Paint flags in the vertex data: wrapped panels, other paint, neon strips. */
+const FLAG = { wrap: 1, paint: 0.5, neon: 0.25 };
 
 /** Colour and surface of every material slot for a paint job. */
 export function slotSurfaces(paint) {
   const c = (hex) => hexToRgb(hex);
-  const paintJob = (hex, flag = 0) => ({ rgb: c(hex), spec: 0.9, metal: 0.28, flag });
+  const paintJob = (hex, flag = FLAG.paint) => ({ rgb: c(hex), spec: 0.9, metal: 0.28, flag });
   const table = {
-    body: paintJob(paint.body, 1),
+    body: paintJob(paint.body, FLAG.wrap),
     accent: paintJob(paint.accent),
     stripe: paintJob(paint.stripe),
     rim: { rgb: c(paint.rim), spec: 0.75, metal: 0.7 },
@@ -29,8 +31,9 @@ export function slotSurfaces(paint) {
     glass: { rgb: c(paint.glass || '#1b2636').map((v) => v * 0.45), spec: 1, metal: 0 },
     chrome: { rgb: [0.86, 0.88, 0.92], spec: 0.9, metal: 1 },
     metal: { rgb: [0.42, 0.44, 0.48], spec: 0.5, metal: 0.8 },
-    rubber: { rgb: [0.075, 0.078, 0.086], spec: 0.05, metal: 0 },
-    light: { rgb: [1, 0.98, 0.9], spec: 0.8, metal: 0, emissive: 0.85 },
+    rubber: { rgb: c(paint.tread || '#131418'), spec: 0.05, metal: 0 },
+    wall: { rgb: c(paint.wall || '#131418'), spec: 0.12, metal: 0 },
+    light: { rgb: c(paint.lamp || '#fffaf0'), spec: 0.8, metal: 0, emissive: 0.85 },
     lamp: { rgb: [0.62, 0.04, 0.06], spec: 0.85, metal: 0, emissive: 0.3 },
     amber: { rgb: [1, 0.55, 0.1], spec: 0.7, metal: 0, emissive: 0.4 },
     glow: { rgb: c(paint.glow || '#7ce7ff'), spec: 0.2, metal: 0, emissive: 1 },
@@ -75,8 +78,11 @@ function dressOriginal(vertices) {
   for (let o = 0; o < b.length; o += GPU_STRIDE) {
     const spec = b[o + 20];
     if (b[o + 19] > 0) continue;
-    if (spec === 217) b[o + 22] = 64; // 0.85: paint
-    else if (spec === 255 && b[o + 16] > 150 && b[o + 17] > 150) b[o + 22] = 235; // chrome
+    if (spec === 217) {
+      // Paint: panels in the body colour (detail = 1) also take the wrap.
+      b[o + 22] = 64;
+      b[o + 23] = b[o + 21] === 255 ? 255 : 128;
+    } else if (spec === 255 && b[o + 16] > 150 && b[o + 17] > 150) b[o + 22] = 235; // chrome
     b[o + 21] = 0;
   }
 }
@@ -100,6 +106,19 @@ function wheelSet(list, wheelData, paint) {
   return { kinds: [...kinds.values()], use: out };
 }
 
+/** What the renderer needs to light and wrap the vehicle each frame. */
+function glowAnchors({ paint, wrap }, hoverGlow = null) {
+  const neon = paint.neon || hoverGlow;
+  return {
+    neon: neon ? hexToRgb(neon) : null,
+    neonMode: paint.neonMode || 'solid',
+    lamp: hexToRgb(paint.lamp || '#fffaf0'),
+    finish: FINISHES[paint.finish] || FINISHES.gloss,
+    ride: paint.ride || 0,
+    wrapBox: wrap ? [wrap.front, wrap.length, wrap.height, wrap.half] : null,
+  };
+}
+
 /** Everything needed before the model file arrives: size, wheels, exhausts. */
 function fleetAnchors(def) {
   const m = def.meta;
@@ -120,10 +139,7 @@ function fleetAnchors(def) {
     halfWidth: m.half,
     length: m.rear - m.front,
     height: m.height + ride,
-    neon: def.neon ? hexToRgb(def.neon) : m.hover ? hexToRgb(def.paint.glow) : null,
-    livery: [LIVERY_ID[def.paint.livery] || 0, m.half, m.height * 0.52 + ride, (m.rear - m.front) / 2],
-    accent: hexToRgb(def.paint.accent),
-    stripe: hexToRgb(def.paint.stripe),
+    ...glowAnchors(def, m.hover ? def.paint.glow : null),
   };
 }
 
@@ -131,8 +147,9 @@ function fleetAnchors(def) {
  * CPU-side meshes for a Blender-built vehicle.
  * @param data    parsed vehicle GLB, or null while it loads
  * @param wheels  parsed wheels.glb, or null
+ * @param parts   parsed accessories.glb, or null
  */
-export function buildFleetCar(def, data, wheels) {
+export function buildFleetCar(def, data, wheels, parts = null) {
   const anchors = fleetAnchors(def);
   if (!data || !wheels) return { ready: false, anchors, wheelKinds: [], wheelUse: [] };
   const surface = slotSurfaces(def.paint);
@@ -147,43 +164,100 @@ export function buildFleetCar(def, data, wheels) {
   const style = def.paint.rimStyle;
   const list = def.meta.wheels.map((w) => ({ x: w[0], y: w[1], z: w[2], r: w[3], w: w[4], style: style && style !== 'stock' ? style : def.meta.styles[w[6]] }));
   const ws = wheelSet(list, wheels, def.paint);
-  return { ready: true, body, bodyFar, brake: brakeMesh(near, ride), extras: extraParts(def, anchors), bounds, anchors, wheelKinds: ws.kinds, wheelUse: ws.use };
+  return { ready: true, body, bodyFar, brake: brakeMesh(near, ride), extras: boltOns(def, anchors, parts), bounds, anchors, wheelKinds: ws.kinds, wheelUse: ws.use };
 }
 
-/** Roof topper and neon strips, built in code on top of the model. */
-function extraParts(def, anchors) {
-  const mb = new MeshBuilder();
-  const parts = [];
-  if (def.topper && def.topper !== 'none') {
-    const [y, z] = def.meta.roof;
-    const k = 1.8 * Math.min(1.25, Math.max(0.8, def.meta.half / 0.95));
-    parts.push(...topperParts(def.topper, { y: y + (def.paint.ride || 0) - 0.01, z, k }));
-    anchors.height = Math.max(anchors.height, y + k * 0.62);
+/**
+ * Bolt-on parts and where they go: [{name, xf}] with xf for packMesh. The
+ * parts are modelled around their fixing point (see accessories.py).
+ */
+export function boltOnPlacements(def) {
+  const at = def.mounts;
+  const out = [];
+  if (!at || !def.kit) return out;
+  const ride = def.paint.ride || 0;
+  const half = at.box[3];
+  const bike = def.meta?.bike || def.model?.bike;
+  const put = (slot, xf) => {
+    const name = kitPart(slot, def.kit[slot]);
+    if (name) for (const x of [xf].flat()) out.push({ slot, name, xf: { ...x, scale: x.scale || [1, 1, 1], pos: [x.pos[0], x.pos[1] + ride, x.pos[2]] } });
+  };
+  const size = Math.min(1.25, Math.max(0.8, half / 0.95));
+  if (at.deck) {
+    const [y, z, w, tilt] = at.deck;
+    const k = Math.min(1.35, Math.max(0.7, w * 1.1));
+    const flat = def.kit.spoiler === 'lip' || def.kit.spoiler === 'ducktail';
+    put('spoiler', { scale: [w, k, k], pos: [0, y - 0.005, z], tilt: flat ? tilt : 0 });
   }
-  if (def.neon && anchors.wheels.length >= 4) {
+  if (at.hood) {
+    const [y, z, tilt, k] = at.hood;
+    const s = Math.min(1.1, Math.max(0.6, k));
+    put('hood', { scale: [s, s, s], pos: [0, y - 0.01, z], tilt });
+  }
+  if (at.nose) {
+    const [y, z] = at.nose;
+    if (def.kit.face === 'lashes' && at.lamp) put('face', { spread: at.lamp[0] - 0.57, pos: [0, at.lamp[1], at.lamp[2] + 0.02] });
+    else put('face', { scale: [bike ? 0.6 : size, bike ? 0.6 : size, size], pos: [0, y, z] });
+  }
+  if (at.chin) put('splitter', { scale: [at.chin[2] / 0.92, 1, 1], pos: [0, Math.max(0.27, at.chin[0]), at.chin[1]] });
+  if (at.sill) {
+    const [x, y, z0, z1] = at.sill;
+    const right = { scale: [1, 1, z1 - z0], pos: [x, y, (z0 + z1) / 2] };
+    put('sides', [right, { ...right, mirror: true, pos: [-x, y, right.pos[2]] }]);
+  }
+  if (at.aerial) put('aerial', { scale: [size, size, size], pos: at.aerial });
+  if (at.pipes) {
+    const k = at.pipes.length > 2 ? 0.75 : 1;
+    put('exhaust', at.pipes.map((p) => ({ scale: [k, k, k], pos: p })));
+  }
+  if (at.roof) {
+    const k = bike ? 0.55 : size;
+    put('topper', { scale: [k, k, k], pos: [0, at.roof[0] - 0.01, at.roof[1]] });
+  }
+  return out;
+}
+
+/** Bolt-on parts and neon strips, joined into one mesh. */
+function boltOns(def, anchors, parts) {
+  const list = [];
+  const surface = slotSurfaces(def.paint);
+  for (const { slot, name, xf } of parts ? boltOnPlacements(def) : []) {
+    const mesh = parts.meshes[name];
+    if (!mesh) continue;
+    list.push(packMesh(mesh, surface, xf));
+    if (slot === 'topper') anchors.height = Math.max(anchors.height, xf.pos[1] + meshBounds(mesh).hi[1] * xf.scale[1]);
+  }
+  if (def.paint.neon && anchors.wheels.length >= 4) {
     const zs = anchors.wheels.map((w) => w[2]);
     const r = anchors.wheelR[0];
     const z0 = Math.min(...zs) + r * 1.2;
     const z1 = Math.max(...zs) - r * 1.2;
-    if (z1 > z0) parts.push({ box: [anchors.halfWidth * 0.62, 0.15 + (def.paint.ride || 0), (z0 + z1) / 2, 0.03, 0.012, (z1 - z0) / 2], paint: anchors.neon, emissive: 1, mat: 'light', mirror: true });
+    if (z1 > z0) {
+      const mb = new MeshBuilder();
+      const y = (def.mounts?.sill ? def.mounts.sill[1] - 0.07 : 0.15) + anchors.ride;
+      for (const side of [-1, 1]) mb.box(side * anchors.halfWidth * 0.62, y, (z0 + z1) / 2, 0.03, 0.012, (z1 - z0) / 2, [1, 1, 1], 1);
+      const strip = { vertices: packVertices(mb.array(), mb.vertexCount), indices: null };
+      const b = new Uint8Array(strip.vertices);
+      for (let o = 23; o < b.length; o += GPU_STRIDE) b[o] = FLAG.neon * 255;
+      list.push(strip);
+    }
   }
-  if (!parts.length) return null;
-  for (const p of parts) addPart(mb, p, {});
-  return { vertices: packVertices(mb.array(), mb.vertexCount), indices: null };
+  return list.length ? mergePacked(list) : null;
 }
 
 /** CPU-side meshes for a code-built vehicle (the original roster). */
-export function buildOriginalCar(model, paint, wheels) {
+export function buildOriginalCar(def, wheels, parts = null) {
+  const { model, paint } = def;
   const built = buildCarBody(model, paint);
   const a = built.anchors;
   const pack = (mb) => ({ vertices: packVertices(mb.array(), mb.vertexCount), indices: null });
   const body = pack(built.body);
   dressOriginal(body.vertices);
+  const style = paint.rimStyle && paint.rimStyle !== 'stock' ? paint.rimStyle : null;
   const list = model.wheels.positions.map(([x, z], i) => {
     const s = wheelSize(model.wheels, i);
-    return { x, y: s.radius, z, r: s.radius, w: s.width, style: model.wheels.tread === 'offroad' ? 'beadlock' : RIM_TO_WHEEL[paint.rimStyle || model.wheels.rimStyle || 'spokes'] || 'five' };
+    return { x, y: s.radius, z, r: s.radius, w: s.width, style: style || (model.bike ? 'mesh' : model.wheels.tread === 'offroad' ? 'beadlock' : RIM_TO_WHEEL[model.wheels.rimStyle] || 'five') };
   });
-  if (model.bike) for (const q of list) q.style = 'mesh';
   let kinds;
   let use;
   if (wheels) ({ kinds, use } = wheelSet(list, wheels, paint));
@@ -193,9 +267,9 @@ export function buildOriginalCar(model, paint, wheels) {
     kinds = [{ near: w, far: w, radius: model.wheels.radius }];
     use = list.map(() => 0);
   }
-  const anchors = { ...a, wheelR: list.map((q) => q.r), steer: a.steer.map((s) => (s ? 1 : 0)), hover: 0, livery: null };
+  const anchors = { ...a, wheelR: list.map((q) => q.r), steer: a.steer.map((s) => (s ? 1 : 0)), hover: 0, ...glowAnchors(def) };
   const b = built.body.bounds();
-  return { ready: true, body, bodyFar: null, brake: pack(built.brake), extras: null, bounds: b, anchors, wheelKinds: kinds, wheelUse: use };
+  return { ready: true, body, bodyFar: null, brake: pack(built.brake), extras: boltOns(def, anchors, parts), bounds: b, anchors, wheelKinds: kinds, wheelUse: use };
 }
 
 /**

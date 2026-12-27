@@ -16,6 +16,7 @@ const spow = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
 
 const MAT = {
   paint: [0.85, 0],
+  wrap: [0.85, 1], // body colour: patterns and stickers go here
   glass: [1, 0],
   chrome: [1, 0],
   rubber: [0.05, 0.3],
@@ -32,9 +33,6 @@ const WELL_STEP = 0.05;
 const ARCH_WIDTH = 0.07; // width of the trim lip around each well
 const CABIN_J = 10; // points over a cabin section
 
-export const LIVERIES = ['clean', 'racing', 'tri', 'side', 'twotone', 'lower', 'split'];
-export const RIM_STYLES = ['spokes', 'star', 'disc', 'steel'];
-
 export function resolvePaint(paint) {
   return {
     body: hexToRgb(paint.body),
@@ -46,7 +44,7 @@ export function resolvePaint(paint) {
     trim: [0.09, 0.09, 0.1],
     dark: [0.05, 0.05, 0.06],
     chrome: [0.78, 0.8, 0.84],
-    light: [1, 0.98, 0.9],
+    light: paint.lamp ? hexToRgb(paint.lamp) : [1, 0.98, 0.9],
     amber: [1, 0.62, 0.12],
   };
 }
@@ -303,61 +301,42 @@ function loft(mb, stations, colourFn, materialFn, wells = [], xOffset = 0, J = B
 /**
  * Build the body mesh (everything except wheels).
  * @param spec  model description (metres)
- * @param paintHex  colours plus `livery` and `ride` (body lift in metres)
+ * @param paintHex  colours plus `ride` (body lift in metres)
  * @returns {{body: MeshBuilder, brake: MeshBuilder, anchors: object}}
  */
 export function buildCarBody(spec, paintHex) {
   const P = resolvePaint(paintHex);
   const mb = new MeshBuilder();
-  const livery = paintHex.livery ?? (spec.stripes === false ? 'clean' : 'racing');
-  const stripeHalf = spec.stripeHalf ?? 0.2;
   const st = spec.body;
   const colourOf = (key) => P[key] || P.body;
 
-  const midZ = (st[0][0] + st[st.length - 1][0]) / 2;
-  const paintFace = (ny, x, z = 0) => {
-    if (ny < -0.45) return P.dark;
-    if (ny < -0.2) return P.trim; // rocker / sill
-    if (livery === 'lower' && ny < 0.05) return P.accent;
-    if (livery === 'split' && z < midZ) return P.accent;
-    if (livery === 'side' && ny > 0 && ny < 0.3) return P.stripe;
-    if (livery === 'twotone' && ny > 0.5) return P.accent;
-    return P.body;
-  };
-  const paintMat = (ny) => (ny < -0.2 ? MAT.plastic : MAT.paint);
+  // Dark underside, trim on the sills, body colour above.
+  const paintFace = (ny) => (ny < -0.45 ? P.dark : ny < -0.2 ? P.trim : P.body);
+  const paintMat = (ny) => (ny < -0.2 ? MAT.plastic : MAT.wrap);
+  const plainMat = (ny) => (ny < -0.2 ? MAT.plastic : MAT.paint);
   // Lower panels catch less sky light: a soft gradient grounds the car.
   const grounded = (c, ny) => {
     const t = Math.min(1, Math.max(0, (ny + 0.5) / 0.85));
     return shade(c, 0.8 + 0.2 * t * t * (3 - 2 * t));
   };
-  const bodyPaint = (ny, x, z) => grounded(paintFace(ny, x, z), ny);
+  const bodyPaint = (ny) => grounded(paintFace(ny), ny);
 
   // --- Body shell -------------------------------------------------------
   const ride = paintHex.ride || 0;
   const wells = wheelWells(spec, ride);
   const grid = loft(mb, st, bodyPaint, paintMat, wells);
-  mb.material(...MAT.paint);
+  mb.material(...MAT.wrap);
   mb.poly(grid[0].slice().reverse(), shade(P.body, 0.9));
   mb.poly(grid[grid.length - 1], shade(P.body, 0.9));
-
-  // Racing stripes: twin bands laid over the top of the body.
-  if (livery === 'racing') {
-    mb.material(...MAT.paint);
-    for (const sx of [-1, 1]) topStrip(mb, st, sx * stripeHalf * 0.22, sx * stripeHalf, P.stripe);
-  } else if (livery === 'tri') {
-    // Three thin stripes: white-ish centre, accent either side.
-    mb.material(...MAT.paint);
-    topStrip(mb, st, -stripeHalf * 0.18, stripeHalf * 0.18, P.stripe);
-    for (const sx of [-1, 1]) topStrip(mb, st, sx * stripeHalf * 0.38, sx * stripeHalf * 0.62, P.accent);
-  }
 
   // Extra closed panels (truck cab, monster-truck body, ...) and fender pods.
   const pods = spec.arches === false ? [] : fenderPods(st, wells, spec);
   const surfaces = [{ stations: st, x: 0 }];
   for (const l of [...(spec.lofts || []), ...pods]) {
     const base = colourOf(l.paint || 'body');
-    const g = loft(mb, l.stations, (ny, x, z) => (l.paint && l.paint !== 'body' ? (ny < -0.45 ? P.dark : grounded(base, ny)) : bodyPaint(ny, x, z)), paintMat, l.wells || wells, l.x || 0, l.J);
-    mb.material(...MAT.paint);
+    const other = l.paint && l.paint !== 'body';
+    const g = loft(mb, l.stations, (ny) => (other ? (ny < -0.45 ? P.dark : grounded(base, ny)) : bodyPaint(ny)), other ? plainMat : paintMat, l.wells || wells, l.x || 0, l.J);
+    mb.material(...(other ? MAT.paint : MAT.wrap));
     mb.poly(g[0].slice().reverse(), shade(base, 0.9));
     mb.poly(g[g.length - 1], shade(base, 0.9));
     surfaces.push({ stations: l.stations, x: l.x || 0 });
@@ -379,7 +358,6 @@ export function buildCarBody(spec, paintHex) {
     const shape = spec.cabinShape || [0.75, 0.6];
     const cs = spec.cabin.map((c) => cabinSection(c, shape));
     const strips = cabinStrips(spec, cs.length - 1);
-    const roofPaint = livery === 'twotone' || livery === 'tri' ? P.accent : P.body;
     const isGlass = (i, j) => {
       const kind = strips[i];
       const outer = j === 0 || j === CABIN_J - 2;
@@ -388,8 +366,8 @@ export function buildCarBody(spec, paintHex) {
       if (kind === 'side') return !roof;
       return false;
     };
-    mb.grid(cs, (i, j) => (isGlass(i, j) ? P.glass : roofPaint), {
-      materialFn: (i, j) => (isGlass(i, j) ? MAT.glass : MAT.paint),
+    mb.grid(cs, (i, j) => (isGlass(i, j) ? P.glass : P.body), {
+      materialFn: (i, j) => (isGlass(i, j) ? MAT.glass : MAT.wrap),
     });
     // Close the cabin ends that are not windows (e.g. a pickup's rear wall
     // is glass, a truck's sleeper back is solid).
@@ -398,22 +376,8 @@ export function buildCarBody(spec, paintHex) {
       [cs.length - 1, strips[strips.length - 1]],
     ]) {
       if (kind === 'solid') {
-        mb.material(...MAT.paint);
-        mb.poly(idx === 0 ? cs[idx].slice().reverse() : cs[idx], shade(roofPaint, 0.9));
-      }
-    }
-    // Roof stripes.
-    if (livery === 'racing') {
-      const mid = Math.floor(CABIN_J / 2);
-      mb.material(...MAT.paint);
-      for (let i = 1; i < cs.length - 2; i++) {
-        const a = cs[i][mid];
-        const b = cs[i + 1][mid];
-        for (const sx of [-1, 1]) {
-          const w0 = sx * stripeHalf * 0.2;
-          const w1 = sx * stripeHalf * 0.8;
-          mb.quad([w0, a[1] + 0.004, a[2]], [w1, a[1] + 0.004, a[2]], [w1, b[1] + 0.004, b[2]], [w0, b[1] + 0.004, b[2]], P.stripe);
-        }
+        mb.material(...MAT.wrap);
+        mb.poly(idx === 0 ? cs[idx].slice().reverse() : cs[idx], shade(P.body, 0.9));
       }
     }
     // Side mirrors at the A-pillar base.
@@ -678,19 +642,6 @@ function topAt([, hw, yb, yt, n = 4], x) {
   return (yb + yt) / 2 + ((yt - yb) / 2) * Math.pow(1 - Math.pow(u, n), 1 / n);
 }
 
-/** A thin painted band on top of the body between lateral positions x0..x1. */
-function topStrip(mb, st, x0, x1, colour) {
-  const lift = 0.006;
-  for (let i = 0; i < st.length - 1; i++) {
-    const a = st[i];
-    const b = st[i + 1];
-    // Skip where the band would run off a narrow nose or tail.
-    if (Math.max(Math.abs(x0), Math.abs(x1)) > Math.min(a[1], b[1]) * 0.8) continue;
-    const p = (s, x) => [x, topAt(s, x) + lift, s[0]];
-    mb.quad(p(a, x0), p(a, x1), p(b, x1), p(b, x0), colour);
-  }
-}
-
 function liftY(mb, dy) {
   const d = mb.data;
   for (let i = 1; i < mb.length; i += FLOATS_PER_VERTEX) d[i] += dy;
@@ -704,7 +655,7 @@ function liftY(mb, dy) {
  */
 export function addPart(mb, part, P) {
   const colour = Array.isArray(part.paint) ? part.paint : P[part.paint || 'body'];
-  const mat = MAT[part.mat || (part.paint === 'chrome' ? 'chrome' : part.paint === 'light' || part.paint === 'amber' ? 'light' : ['trim', 'dark'].includes(part.paint) ? 'plastic' : 'paint')];
+  const mat = MAT[part.mat || (part.paint === 'chrome' ? 'chrome' : part.paint === 'light' || part.paint === 'amber' ? 'light' : (part.paint || 'body') === 'body' ? 'wrap' : ['trim', 'dark'].includes(part.paint) ? 'plastic' : 'paint')];
   mb.material(...mat);
   const xs = part.mirror ? [1, -1] : [1];
   for (const sx of xs) {

@@ -27,7 +27,9 @@ export function fixedMaterial(name) {
 /**
  * @param mesh   from parseGlb
  * @param surface(name) -> material, or null to leave that slot out
- * @param xf     optional {scale: [x, y, z], flip} applied to positions
+ * @param xf     optional {scale: [x, y, z], flip, tilt, pos: [x, y, z], mirror,
+ *   spread} applied to positions, in that order: `tilt` raises +z, `mirror`
+ *   swaps left and right, `spread` moves both halves away from the centre
  * @returns {{vertices: ArrayBuffer, indices: Uint16Array}}
  */
 export function packMesh(mesh, surface, xf = null) {
@@ -39,6 +41,11 @@ export function packMesh(mesh, surface, xf = null) {
   const s = xf?.scale;
   // Turned half around (left-hand wheels show the same outer face).
   const flip = xf?.flip ? -1 : 1;
+  const mirror = xf?.mirror ? -1 : 1;
+  const ct = Math.cos(xf?.tilt || 0);
+  const st = Math.sin(xf?.tilt || 0);
+  const at3 = xf?.pos;
+  const spread = xf?.spread || 0;
   for (let i = 0; i < mesh.count; i++) {
     const w = i * 6;
     const o = i * GPU_STRIDE;
@@ -61,6 +68,17 @@ export function packMesh(mesh, surface, xf = null) {
       f[w] = pos[k];
       f[w + 1] = pos[k + 1];
       f[w + 2] = pos[k + 2];
+    }
+    if (at3) {
+      const y = f[w + 1];
+      const z = f[w + 2];
+      f[w] = mirror * (f[w] + Math.sign(f[w]) * spread) + at3[0];
+      f[w + 1] = y * ct + z * st + at3[1];
+      f[w + 2] = z * ct - y * st + at3[2];
+      nx *= mirror;
+      const n = ny;
+      ny = n * ct + nz * st;
+      nz = nz * ct - n * st;
     }
     i8[o + 12] = Math.round(nx * 127);
     i8[o + 13] = Math.round(ny * 127);
@@ -86,5 +104,25 @@ export function packMesh(mesh, surface, xf = null) {
     indices.set(u, at);
     at += u.length;
   }
+  // A mirrored model's triangles would face inwards: turn them round.
+  if (mirror < 0) for (let i = 0; i < total; i += 3) [indices[i], indices[i + 1]] = [indices[i + 1], indices[i]];
   return { vertices, indices };
+}
+
+/** Join packed meshes ({vertices, indices|null}) into one. */
+export function mergePacked(list) {
+  const verts = list.reduce((n, m) => n + m.vertices.byteLength, 0);
+  const count = (m) => m.vertices.byteLength / GPU_STRIDE;
+  const vertices = new Uint8Array(verts);
+  const indices = new Uint16Array(list.reduce((n, m) => n + (m.indices ? m.indices.length : count(m)), 0));
+  let v = 0;
+  let k = 0;
+  for (const m of list) {
+    vertices.set(new Uint8Array(m.vertices), v * GPU_STRIDE);
+    const n = m.indices ? m.indices.length : count(m);
+    for (let i = 0; i < n; i++) indices[k + i] = v + (m.indices ? m.indices[i] : i);
+    k += n;
+    v += count(m);
+  }
+  return { vertices: vertices.buffer, indices };
 }

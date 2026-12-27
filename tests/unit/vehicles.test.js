@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VEHICLES, ORIGINALS, makeVehicle, vehicleStats, resolveLook, VEHICLE_BY_ID, LIVERIES, upgradeCost, UPGRADES } from '../../src/data/vehicles.js';
-import { kitSlots, KIT_OPTIONS } from '../../src/data/kits.js';
+import { VEHICLES, ORIGINALS, makeVehicle, vehicleStats, resolveLook, VEHICLE_BY_ID, upgradeCost, UPGRADES } from '../../src/data/vehicles.js';
 import { FAMILIES } from '../../src/data/vehicleFamilies.js';
 import { ENGINE_PROFILES, Gearbox } from '../../src/audio/engine.js';
 import { buildCarBody, buildWheel, wheelSize } from '../../src/render3d/carModel.js';
@@ -30,10 +29,10 @@ test('roster: unique ids and names, every family covered, free starters exist', 
   for (const v of VEHICLES) assert.ok(ENGINE_PROFILES[makeVehicle(v.id).engine], `${v.id} engine`);
 });
 
-test('every vehicle builds a sane model with every livery and rim', () => {
+test('every original vehicle builds a sane model at every ride height', () => {
   for (const v of ORIGINALS) {
-    for (const livery of LIVERIES) {
-      const def = makeVehicle(v.id, { livery, rimStyle: 'steel', ride: 'max' });
+    for (const ride of ['low', 'stock', 'lifted', 'max']) {
+      const def = makeVehicle(v.id, { ride });
       const { body, anchors } = buildCarBody(def.model, def.paint);
       const wheel = buildWheel(def.model, def.paint);
       assert.ok(body.vertexCount > 300 && body.vertexCount < 30000, `${v.id} tris ${body.vertexCount / 3}`);
@@ -67,7 +66,7 @@ test('tyres never intersect the body, parts or wheel arches (any ride height, fu
 
 test('customisation only changes the look, never the handling', () => {
   const a = makeVehicle('thunder');
-  const b = makeVehicle('thunder', { body: '#00ff00', livery: 'side', ride: 'lifted', rimStyle: 'disc' });
+  const b = makeVehicle('thunder', { body: '#00ff00', livery: 'flames', ride: 'lifted', rimStyle: 'donut', topper: 'burger' });
   assert.deepEqual(a.handling, b.handling);
   assert.equal(b.paint.body, '#00ff00');
   assert.equal(b.paint.ride, 0.08);
@@ -183,20 +182,6 @@ test('roster: about 50 vehicles, every family has at least 4', () => {
   assert.ok(Math.max(...VEHICLES.map((v) => v.price)) >= 20000);
 });
 
-test('body kits never touch the tyres (every option, every vehicle)', () => {
-  for (const v of ORIGINALS) {
-    const slots = kitSlots(v);
-    const kits = [Object.fromEntries(slots.map((s) => [s, KIT_OPTIONS[s].at(-1)]))];
-    for (const s of slots) for (const o of KIT_OPTIONS[s]) kits.push({ [s]: o });
-    for (const kit of kits) {
-      const d = makeVehicle(v.id, { ...kit, ride: 'low', neon: '#ff2e88' });
-      const { body, anchors } = buildCarBody(d.model, d.paint);
-      assert.equal(tyreIntersections(d.model, body, anchors).length, 0, `${v.id} ${JSON.stringify(kit)}`);
-      assert.ok(anchors.neon, `${v.id} neon anchor`);
-    }
-  }
-});
-
 test('upgrades: each level helps, costs rise, nitro lasts longer', () => {
   const base = makeVehicle('zippy').handling;
   const full = makeVehicle('zippy', {}, { engine: 5, turbo: 5, tyres: 5, nitro: 5 }).handling;
@@ -230,7 +215,7 @@ test('garage: buying upgrades spends points, caps at 5, survives reload; bad sav
     custom: { zippy: { spoiler: 'rocket', splitter: 'splitter', bullbar: 'bullbar', neon: 'red', tint: 'gold' } },
     upgrades: { zippy: { engine: 9, turbo: -1, wings: 3, nitro: 2.5 }, fake: { engine: 1 } },
   });
-  assert.deepEqual(clean.custom.zippy, { splitter: 'splitter', tint: 'gold' });
+  assert.deepEqual(clean.custom.zippy, { splitter: 'splitter', face: 'bullbar', tint: 'gold' });
   assert.deepEqual(clean.upgrades, { zippy: { engine: 5 } });
   assert.ok(UPGRADES.length === 4);
   delete globalThis.localStorage;

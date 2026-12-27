@@ -13,7 +13,9 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="stylesheet" href="styles/base.css" />
     <link rel="stylesheet" href="styles/main.css" />
+    <link rel="stylesheet" href="styles/garage.css" />
     <script type="module" src="src/main.js"></script>
   </head>
   <body>
@@ -143,60 +145,49 @@
       <section id="screen-garage" class="screen screen-garage" hidden>
         <div class="garage-stage" id="garage-stage" aria-hidden="true"></div>
         <header class="garage-top">
-          <button id="garage-back" class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg></button>
+          <button id="garage-back" class="g-btn" aria-label="Back"><i data-icon="back"></i></button>
           <div class="garage-title">
-            <small id="garage-family"></small>
             <b id="garage-name"></b>
+            <small id="garage-family"></small>
+            <p id="garage-blurb"></p>
           </div>
-          <span class="bank-pill" id="garage-bank"></span>
+          <button id="garage-fav" class="g-btn" aria-label="Favourite" aria-pressed="false"><i data-icon="heart"></i></button>
         </header>
+        <button class="garage-arrow prev" id="garage-prev" aria-label="Previous vehicle"><i data-icon="back"></i></button>
+        <button class="garage-arrow next" id="garage-next" aria-label="Next vehicle"><i data-icon="next"></i></button>
         <div class="garage-stats" id="garage-stats"></div>
-        <button class="garage-arrow prev" id="garage-prev" aria-label="Previous vehicle"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg></button>
-        <button class="garage-arrow next" id="garage-next" aria-label="Next vehicle"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg></button>
+        <div class="garage-tools">
+          <button id="garage-reset" class="g-btn" aria-label="Factory look"><i data-icon="restart"></i></button>
+          <button id="garage-undo" class="g-btn" aria-label="Undo" disabled><i data-icon="undo"></i></button>
+          <button id="garage-random" class="dice" aria-label="Random look"><i data-icon="dice"></i><span>Random</span></button>
+        </div>
         <div class="garage-panel">
-          <div class="tabs" role="tablist">
-            <button role="tab" data-tab="cars" aria-selected="true" aria-label="Vehicles">🚗</button>
-            <button role="tab" data-tab="paint" aria-selected="false" aria-label="Paint">🎨</button>
-            <button role="tab" data-tab="wheels" aria-selected="false" aria-label="Wheels">🛞</button>
-            <button role="tab" data-tab="style" aria-selected="false" aria-label="Style and kit">✨</button>
-            <button role="tab" data-tab="tune" aria-selected="false" aria-label="Faster">⚡</button>
-          </div>
+          <div class="tabs" role="tablist" id="garage-tabs"></div>
           <div class="tab-body" data-body="cars">
+            <div class="garage-search">
+              <label><i data-icon="search"></i><input id="garage-search" type="search" placeholder="Search" aria-label="Search vehicles" autocomplete="off" /></label>
+              <label><i data-icon="sort"></i><select id="garage-sort" aria-label="Sort by"></select></label>
+            </div>
             <div class="chips" id="garage-filters"></div>
+            <div class="garage-row">
+              <div class="seg" id="garage-show"></div>
+              <span id="garage-count"></span>
+            </div>
             <div class="car-grid" id="garage-cars"></div>
           </div>
-          <div class="tab-body" data-body="paint" hidden>
-            <h3>Body</h3>
-            <div class="swatches" data-key="body"></div>
-            <h3>Accent</h3>
-            <div class="swatches" data-key="accent"></div>
-            <h3>Stripes</h3>
-            <div class="swatches" data-key="stripe"></div>
-          </div>
-          <div class="tab-body" data-body="wheels" hidden>
-            <h3>Rims</h3>
-            <div class="choices" data-key="rimStyle"></div>
-            <h3>Rim colour</h3>
-            <div class="swatches" data-key="rim"></div>
-          </div>
+          <div class="tab-body" data-body="paint" hidden></div>
+          <div class="tab-body" data-body="pattern" hidden></div>
+          <div class="tab-body" data-body="wheels" hidden></div>
+          <div class="tab-body" data-body="parts" hidden></div>
+          <div class="tab-body" data-body="lights" hidden></div>
           <div class="tab-body" data-body="tune" hidden>
-            <p class="tune-note">⚡ Make it faster! Paid with ★ stars.</p>
+            <p class="tune-note">Upgrades are per vehicle and bought with credits.</p>
             <div id="garage-tune"></div>
           </div>
-          <div class="tab-body" data-body="style" hidden>
-            <div class="choices toppers" data-key="topper" aria-label="Roof topper"></div>
-            <h3>Livery</h3>
-            <div class="choices" data-key="livery"></div>
-            <h3>Ride height</h3>
-            <div class="choices" data-key="ride"></div>
-            <h3>Window tint</h3>
-            <div class="choices" data-key="tint"></div>
-            <h3>Neon underglow</h3>
-            <div class="swatches" data-key="neon"></div>
-            <div id="garage-kit"></div>
-            <button class="btn" id="garage-reset">Reset to factory look</button>
+          <div class="garage-foot">
+            <span class="bank" id="garage-bank"></span>
+            <button id="garage-action" class="garage-action"></button>
           </div>
-          <button id="garage-action" class="big-btn garage-action"></button>
         </div>
       </section>
 

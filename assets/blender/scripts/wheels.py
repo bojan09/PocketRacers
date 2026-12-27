@@ -7,14 +7,17 @@ from kit import Model
 
 
 def tyre(m, rim=0.68, tread='road', wall=0.16):
-    """Tyre cross-section, rounder for tall sidewalls."""
+    """Tyre cross-section, rounder for tall sidewalls. The band on the outer
+    sidewall is its own slot, so tyres can have coloured or white walls."""
     s = 22
-    p = [(rim, 0.44), (rim + (1 - rim) * 0.45, 0.5), (0.955, 0.46), (0.995, 0.36), (1.0, 0.0), (0.995, -0.36), (0.955, -0.46), (rim + (1 - rim) * 0.45, -0.5), (rim, -0.44)]
+    d = 1 - rim
     if tread == 'slick':
-        p = [(rim, 0.46), (rim + (1 - rim) * 0.6, 0.5), (0.985, 0.47), (1.0, 0.4), (1.0, -0.4), (0.985, -0.47), (rim + (1 - rim) * 0.6, -0.5), (rim, -0.46)]
-    if tread == 'balloon':
-        p = [(rim, 0.36), (rim + (1 - rim) * 0.5, 0.5), (0.9, 0.44), (0.98, 0.26), (1.0, 0.0), (0.98, -0.26), (0.9, -0.44), (rim + (1 - rim) * 0.5, -0.5), (rim, -0.36)]
-    m.lathe(p, (0, 0, 0), 'rubber', 'x', s)
+        p = [(rim, 0.46), (rim + d * 0.28, 0.483), (rim + d * 0.6, 0.5), (0.985, 0.47), (1.0, 0.4), (1.0, -0.4), (0.985, -0.47), (rim + d * 0.6, -0.5), (rim, -0.46)]
+    elif tread == 'balloon':
+        p = [(rim, 0.36), (rim + d * 0.2, 0.42), (rim + d * 0.5, 0.5), (0.9, 0.44), (0.98, 0.26), (1.0, 0.0), (0.98, -0.26), (0.9, -0.44), (rim + d * 0.5, -0.5), (rim, -0.36)]
+    else:
+        p = [(rim, 0.44), (rim + d * 0.2, 0.468), (rim + d * 0.5, 0.5), (0.955, 0.46), (0.995, 0.36), (1.0, 0.0), (0.995, -0.36), (0.955, -0.46), (rim + d * 0.45, -0.5), (rim, -0.44)]
+    m.lathe(p, (0, 0, 0), ['rubber', 'wall'] + ['rubber'] * (len(p) - 3), 'x', s)
     if tread == 'mud':
         n = 9 if m.lod else 18
         for i in range(n):
@@ -220,8 +223,258 @@ def tractor(m):
     m.lathe([(0.58, 0.36), (0.52, 0.38), (0.48, 0.12), (0.2, 0.2), (0, 0.22)], (0, 0, 0), 'rim', 'x', 16)
 
 
+def face(m, r=0.66, mat='rim', edge='chrome', x=0.38, dome=0.05):
+    """Closed, gently domed wheel face for the picture wheels."""
+    m.lathe([(r + 0.03, x + 0.05), (r, x + 0.07), (r - 0.05, x + 0.05), (r - 0.06, x)], (0, 0, 0), edge, 'x', 22)
+    m.lathe([(r - 0.06, x), (r * 0.5, x + dome * 0.8), (0, x + dome)], (0, 0, 0), mat, 'x', 20)
+
+
+def stamp(m, pts, mat, x=0.42, t=0.035, a=0.0, r=0.0, s=1.0):
+    """Raised flat shape on the wheel face: points (across, up), turned by `a`
+    degrees and moved out by `r`."""
+    c, q = math.cos(math.radians(a)), math.sin(math.radians(a))
+    out = [((u * s) * c - (v * s + r) * q, (u * s) * q + (v * s + r) * c) for u, v in pts]
+    m.prism(out, x - 0.03, x + t, mat)
+
+
+def oval(rx, ry, n=10, cx=0.0, cy=0.0):
+    return [(cx + math.cos(i / n * math.tau) * rx, cy + math.sin(i / n * math.tau) * ry) for i in range(n)]
+
+
+def split(m):
+    """Two-piece rim: polished dish, bolted centre."""
+    tyre(m, 0.7, 'groove')
+    m.lathe([(0.715, 0.45), (0.68, 0.47), (0.64, 0.44), (0.6, 0.2)], (0, 0, 0), 'chrome', 'x', 24)
+    m.lathe([(0.6, 0.05), (0, 0.05)], (0, 0, 0), 'dark', 'x', 16)
+    radial(m, 10, lambda a, d: bar(m, a, 0.1, 0.6, 0.06, 0.035, 0.24, 0.24, 0.08))
+    if not m.lod:
+        radial(m, 20, lambda a, d: m.cyl((0.25, math.cos(a) * 0.57, math.sin(a) * 0.57), 0.018, 0.02, 'gold', 'x', 5))
+    cap(m, 0.15, 0.27, 'gold')
+
+
+def ten(m):
+    tyre(m, 0.76, 'groove')
+    barrel(m, 0.76)
+    radial(m, 6 if m.lod else 10, lambda a, d: bar(m, a, 0.08, 0.73, 0.035, 0.022, 0.36, 0.43, 0.06))
+    cap(m, 0.13, 0.36)
+
+
+def vortex(m):
+    """Five sails wound like a whirlpool."""
+    tyre(m, 0.72)
+    barrel(m, 0.72)
+
+    def sail(a, d):
+        n = 3 if m.lod else 6
+        L, R = [], []
+        for i in range(n + 1):
+            t = i / n
+            r = 0.1 + 0.6 * t
+            b = a + 0.95 * t * t
+            w = 0.24 * (1 - t) + 0.12 * t
+            L.append((0.4 + 0.04 * t, math.cos(b - w) * r, math.sin(b - w) * r))
+            R.append((0.34 + 0.02 * t, math.cos(b + w) * r, math.sin(b + w) * r))
+        m._emit(L + R, [(k, n + 1 + k, n + 2 + k, k + 1) for k in range(n)] + [(k + 1, n + 2 + k, n + 1 + k, k) for k in range(n)], 'rim')
+    radial(m, 5, sail)
+    cap(m, 0.13, 0.4, 'accent')
+
+
+def snow(m):
+    """Snowflake: six arms with side twigs."""
+    tyre(m, 0.7)
+    barrel(m, 0.7, depth=0.28)
+    radial(m, 6, lambda a, d: bar(m, a, 0.0, 0.67, 0.035, 0.03, 0.4, 0.4, 0.06))
+    for k, r in ((0.17, 0.28), (0.13, 0.46)):
+        def twig(a, d, k=k, r=r):
+            for s in (1, -1):
+                p = (math.cos(a) * r, math.sin(a) * r)
+                e = a + s * 0.95
+                q = (p[0] + math.cos(e) * k, p[1] + math.sin(e) * k)
+                m.tube([(0.385, *p), (0.385, *q)], 0.026, 'rim', sides=4)
+        radial(m, 6, twig)
+    cap(m, 0.1, 0.4)
+
+
+def hexa(m):
+    """Honeycomb face."""
+    tyre(m, 0.7, 'groove')
+    face(m, 0.7, 'dark', 'rim', 0.36, 0.03)
+    R = 0.125
+    for q in range(-2, 3):
+        for r in range(-2, 3):
+            if abs(q + r) > 2 or (m.lod and (q or r) and abs(q) + abs(r) > 2):
+                continue
+            y, z = R * 1.78 * (q + r / 2), R * 1.54 * r
+            m.tube([(0.41, y + math.cos(math.radians(60 * i + 30)) * R, z + math.sin(math.radians(60 * i + 30)) * R) for i in range(6)], 0.022, 'rim', sides=4, closed=True)
+    m.cyl((0.42, 0, 0), 0.08, 0.03, 'accent', 'x', 6)
+
+
+def cross(m):
+    """Big X, off-road show truck style."""
+    tyre(m, 0.62, 'mud')
+    barrel(m, 0.62, 0.4, 0.3, 'chrome')
+    radial(m, 4, lambda a, d: bar(m, a, 0.0, 0.6, 0.13, 0.1, 0.4, 0.42, 0.1), 45)
+    if not m.lod:
+        radial(m, 4, lambda a, d: m.cyl((0.43, math.cos(a) * 0.46, math.sin(a) * 0.46), 0.035, 0.02, 'accent', 'x', 7), 45)
+    cap(m, 0.17, 0.42, 'accent')
+
+
+def flower(m):
+    tyre(m, 0.74)
+    face(m, 0.72, 'accent')
+    radial(m, 7, lambda a, d: stamp(m, oval(0.13, 0.19, 9), 'rim', a=d, r=0.38))
+    m.ball((0.42, 0, 0), (0.07, 0.17, 0.17), '#ffd23a', segs=12, rings=6)
+
+
+def hearts(m):
+    tyre(m, 0.74)
+    face(m, 0.72, 'rim')
+    h = [(0, -0.14), (0.14, 0.02), (0.14, 0.09), (0.08, 0.14), (0, 0.08), (-0.08, 0.14), (-0.14, 0.09), (-0.14, 0.02)]
+    radial(m, 5, lambda a, d: stamp(m, h, '#ff4a7a', a=d, r=0.42))
+    stamp(m, h, '#ff4a7a', x=0.44, s=0.8)
+
+
+def gear(m):
+    """Clockwork: two meshing cogs."""
+    tyre(m, 0.72)
+    barrel(m, 0.72, depth=0.3)
+
+    def cog(cy, cz, r, n, mat, x):
+        m.lathe([(r * 0.86, -0.03), (r * 0.86, 0.03), (r * 0.42, 0.03), (r * 0.42, -0.03)], (x, cy, cz), mat, 'x', 14)
+        for i in range(n):
+            a = i / n * math.tau
+            m.box((x, cy + math.cos(a) * r * 0.92, cz + math.sin(a) * r * 0.92), (0.03, r * 0.12, r * 0.13), mat, bevel=0, rot=(math.degrees(a), 0, 0))
+        m.cyl((x, cy, cz), r * 0.2, 0.05, 'chrome', 'x', 8)
+        for k in (0, 60, 120):
+            m.box((x, cy, cz), (0.02, r * 0.45, r * 0.08), mat, bevel=0, rot=(k, 0, 0))
+    cog(0, 0, 0.36, 10, 'gold', 0.38)
+    radial(m, 3, lambda a, d: cog(math.cos(a) * 0.5, math.sin(a) * 0.5, 0.17, 7, 'rim', 0.41))
+
+
+def paw(m):
+    tyre(m, 0.74)
+    face(m, 0.72, 'rim')
+    stamp(m, [(-0.2, -0.24), (0.2, -0.24), (0.26, -0.12), (0.14, 0.05), (0, 0.1), (-0.14, 0.05), (-0.26, -0.12)], 'accent')
+    for u, v, a in ((-0.33, 0.1, 24), (-0.12, 0.3, 8), (0.12, 0.3, -8), (0.33, 0.1, -24)):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        stamp(m, [(u + p * c - q * s, v + p * s + q * c) for p, q in oval(0.085, 0.12, 9)], 'accent')
+
+
+def smile(m):
+    tyre(m, 0.74)
+    face(m, 0.72, '#ffd23a', '#e0a020', 0.38, 0.07)
+    for s in (1, -1):
+        stamp(m, oval(0.065, 0.11, 9, s * 0.2, 0.16), '#1a1a22', x=0.45)
+    n = 8
+    o = [(math.cos(math.radians(200 + 140 * i / n)) * 0.42, math.sin(math.radians(200 + 140 * i / n)) * 0.42 + 0.04) for i in range(n + 1)]
+    k = [(x * 0.86, y * 0.8 + 0.0) for x, y in o][::-1]
+    m._emit([(0.455, y, x) for x, y in o] + [(0.455, y, x) for x, y in k[::-1]], [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)] + [(n + 1 + i, n + 2 + i, i + 1, i) for i in range(n)], '#1a1a22')
+
+
+def halo(m):
+    """Lit ring behind five slim spokes."""
+    tyre(m, 0.76, 'groove')
+    barrel(m, 0.76, depth=0.28)
+    n = 14 if m.lod else 24
+    m.tube([(0.36, math.cos(i / n * math.tau) * 0.62, math.sin(i / n * math.tau) * 0.62) for i in range(n)], 0.035, 'glow', sides=6, closed=True)
+    radial(m, 5, lambda a, d: bar(m, a, 0.1, 0.73, 0.06, 0.03, 0.4, 0.44, 0.05, 'trim'))
+    cap(m, 0.13, 0.4, 'glow')
+
+
+def bolt(m):
+    """Three lightning bolts."""
+    tyre(m, 0.72)
+    barrel(m, 0.72)
+    z = [(-0.05, 0.0), (0.12, 0.0), (0.03, 0.27), (0.17, 0.27), (-0.03, 0.7), (0.0, 0.38), (-0.14, 0.38)]
+    radial(m, 3, lambda a, d: stamp(m, z, 'accent', a=d, x=0.42, t=0.03))
+    radial(m, 3, lambda a, d: bar(m, a, 0.0, 0.7, 0.045, 0.04, 0.38, 0.4, 0.06), 60)
+    cap(m, 0.14, 0.43)
+
+
+def claw(m):
+    """Three slashes across a dark face."""
+    tyre(m, 0.72, 'groove')
+    face(m, 0.72, 'trim', 'rim')
+    for k, h in ((-0.24, 0.8), (0, 1.0), (0.24, 0.8)):
+        stamp(m, [(k - 0.08, -0.48 * h), (k + 0.03, -0.1), (k + 0.1, 0.5 * h), (k - 0.03, 0.1)], 'accent')
+
+
+def gem(m):
+    """Cut diamond."""
+    tyre(m, 0.74)
+    barrel(m, 0.74, 0.36, 0.1)
+    n = 8
+    r = [[(x, math.cos((i + o) / n * math.tau) * q, math.sin((i + o) / n * math.tau) * q) for i in range(n)] for q, x, o in ((0.7, 0.36, 0), (0.46, 0.5, 0.5), (0.26, 0.56, 0.5))]
+    v = r[0] + r[1] + r[2]
+    f = [(i, n + i, (i + 1) % n) for i in range(n)] + [((i + 1) % n, n + i, n + (i + 1) % n) for i in range(n)] + [(n + i, 2 * n + i, 2 * n + (i + 1) % n, n + (i + 1) % n) for i in range(n)] + [tuple(2 * n + i for i in range(n))]
+    m._emit(v, [t[::-1] for t in f], '#7ae0ff*')
+    m.sharp = 8
+
+
+def pizza(m):
+    tyre(m, 0.76)
+    m.lathe([(0.78, 0.36), (0.74, 0.44), (0.66, 0.42), (0.64, 0.4)], (0, 0, 0), '#c8803a', 'x', 20)
+    m.lathe([(0.65, 0.4), (0, 0.43)], (0, 0, 0), '#ffcc48', 'x', 18)
+    radial(m, 6, lambda a, d: m.cyl((0.425, math.cos(a) * 0.42, math.sin(a) * 0.42), 0.1, 0.02, '#c8342c', 'x', 9))
+    radial(m, 3, lambda a, d: bar(m, a, -0.64, 0.64, 0.008, 0.008, 0.445, 0.445, 0.02, '#a8602a'), 30)
+    m.cyl((0.44, 0, 0), 0.09, 0.015, '#4a9a3a', 'x', 8)
+
+
+def donut(m):
+    tyre(m, 0.76)
+    n = 12 if m.lod else 20
+    ring_ = lambda q, x: [(x, math.cos(i / n * math.tau) * q, math.sin(i / n * math.tau) * q) for i in range(n)]
+    m.lathe([(0.78, 0.34), (0, 0.3)], (0, 0, 0), 'dark', 'x', 16)
+    m.tube(ring_(0.46, 0.3), 0.25, '#ff8ac4', sides=8, closed=True)
+    for i in range(0 if m.lod else 14):
+        a = i * 2.4
+        q = 0.36 + 0.2 * ((i * 7) % 10) / 10
+        m.box((0.54 - abs(q - 0.46) * 0.5, math.cos(a) * q, math.sin(a) * q), (0.012, 0.045, 0.014), ['#ffffff', '#ffe04a', '#4ac0ff', '#7ae05a'][i % 4], rot=(i * 47, 0, 0), bevel=0)
+
+
+def web(m):
+    """Spider web."""
+    tyre(m, 0.74)
+    barrel(m, 0.74, depth=0.25)
+    radial(m, 8, lambda a, d: bar(m, a, 0.0, 0.72, 0.016, 0.016, 0.4, 0.4, 0.03))
+    for q in (0.24, 0.44, 0.62):
+        for i in range(8):
+            a, b = i / 8 * math.tau, (i + 1) / 8 * math.tau
+            mid = (a + b) / 2
+            m.tube([(0.39, math.cos(a) * q, math.sin(a) * q), (0.39, math.cos(mid) * q * 0.84, math.sin(mid) * q * 0.84), (0.39, math.cos(b) * q, math.sin(b) * q)], 0.014, 'rim', sides=3 if m.lod else 4, caps=False)
+    m.ball((0.42, 0, 0), (0.05, 0.11, 0.08), 'accent', segs=8, rings=5)
+
+
+def football(m):
+    tyre(m, 0.74)
+    face(m, 0.72, '#ffffff', 'chrome', 0.36, 0.1)
+    pent = lambda r, o=90: [(math.cos(math.radians(72 * i + o)) * r, math.sin(math.radians(72 * i + o)) * r) for i in range(5)]
+    stamp(m, pent(0.2), '#16181d', x=0.45, t=0.03)
+    radial(m, 5, lambda a, d: stamp(m, [(-0.13, 0.12), (0.13, 0.12), (0.09, -0.02), (-0.09, -0.02)], '#16181d', x=0.39, t=0.035, a=d, r=0.52))
+    radial(m, 5, lambda a, d: bar(m, a, 0.18, 0.52, 0.01, 0.01, 0.47, 0.42, 0.02, '#16181d'))
+
+
+def prop(m):
+    """Aeroplane propeller."""
+    tyre(m, 0.74)
+    barrel(m, 0.74, depth=0.24)
+    radial(m, 4, lambda a, d: stamp(m, [(-0.05, 0.0), (0.05, 0.0), (0.14, 0.42), (0.08, 0.68), (-0.08, 0.68), (-0.06, 0.4)], 'rim', a=d, x=0.4, t=0.02))
+    radial(m, 4, lambda a, d: stamp(m, [(0.105, 0.58), (0.08, 0.685), (-0.08, 0.685), (-0.07, 0.58)], '#ffd23a', a=d, x=0.405, t=0.02))
+    m.lathe([(0.16, 0.38), (0.14, 0.46), (0.06, 0.54), (0, 0.55)], (0, 0, 0), 'accent', 'x', 12)
+
+
+def sun(m):
+    """Sunburst with a dozen rays."""
+    tyre(m, 0.72, 'groove')
+    face(m, 0.72, 'accent')
+    radial(m, 6 if m.lod else 12, lambda a, d: stamp(m, [(-0.07, 0.24), (0.07, 0.24), (0.0, 0.62)], 'rim', a=d))
+    m.lathe([(0.24, 0.44), (0.22, 0.47), (0, 0.5)], (0, 0, 0), 'rim', 'x', 16)
+
+
 STYLES = dict(five=five, twin=twin, mesh=mesh, turbine=turbine, dish=dish, steelie=steelie, wire=wire, wood=wood, rally=rally, beadlock=beadlock,
-              aero=aero, slick=slick, cover=cover, blade=blade, ring=ring, star=star, candy=candy, roller=roller, tractor=tractor)
+              aero=aero, slick=slick, cover=cover, blade=blade, ring=ring, star=star, candy=candy, roller=roller, tractor=tractor,
+              split=split, ten=ten, vortex=vortex, snow=snow, hexa=hexa, cross=cross, flower=flower, hearts=hearts, gear=gear, paw=paw,
+              smile=smile, halo=halo, bolt=bolt, claw=claw, gem=gem, pizza=pizza, donut=donut, web=web, football=football, prop=prop, sun=sun)
 
 
 def build(style, lod=0):

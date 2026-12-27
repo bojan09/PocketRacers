@@ -247,12 +247,12 @@ def build_wheels(opts):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SRC, 'wheels.blend'), compress=True)
     if opts.get('preview'):
         os.makedirs(opts['preview'], exist_ok=True)
-        cam = studio(res=(1200, 400))
+        cam = studio(res=(1500, 640))
         n = len(wheel_lib.STYLES)
         for i, o in enumerate([bpy.data.objects[k] for k in wheel_lib.STYLES]):
-            o.location = (0, -(i % 10) * 2.2, 1 + (1 - i // 10) * 2.3)
+            o.location = (0, -(i % 10) * 2.2, 1 + (3 - i // 10) * 2.3)
             o.scale = (0.7, 1, 1)
-        shoot(cam, (0, -9.9, 2.2), 13, 78, 6, os.path.join(opts['preview'], 'wheels.png'))
+        shoot(cam, (0, -9.9, 4.4), 22, 84, 3, os.path.join(opts['preview'], 'wheels.png'))
 
 
 def main(argv):

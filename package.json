@@ -9,6 +9,7 @@
     "test": "node --test \"tests/unit/*.test.js\"",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "fleet": "node tools/fleet-meta.mjs",
+    "thumbs": "node tools/thumbs.mjs",
     "sw": "node tools/precache.mjs"
   }
 }

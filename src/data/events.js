@@ -3,9 +3,10 @@
 // player's selected vehicle isn't allowed, they drive an owned one that is,
 // or the event's loaner, so no event is ever blocked by the garage.
 
-import { VEHICLES, VEHICLE_BY_ID, PAINT_SWATCHES, NEON_COLOURS, UPGRADES, UPGRADE_MAX, makeVehicle } from './vehicles.js';
+import { VEHICLES, VEHICLE_BY_ID, UPGRADES, UPGRADE_MAX, makeVehicle } from './vehicles.js';
 import { familyHandling, kinOf } from './vehicleFamilies.js';
 import { mulberry32 } from '../core/util.js';
+import { randomLook } from './looks.js';
 
 export const EVENTS = [
   { id: 'rookie', track: 'sunny-valley', name: 'Rookie Race', mode: 'race', laps: 3, difficulty: 'easy', families: null, need: 0, loaner: 'zippy', blurb: 'Your first race. Finish in the top 3!' },
@@ -35,7 +36,6 @@ export function rewards(event) {
 }
 
 const NAMES = ['Rocket Rosa', 'Turbo Tom', 'Zoom Zara', 'Dash Dani', 'Blaze Billie', 'Max Motor', 'Sunny Sam', 'Lightning Lu', 'Captain Kit', 'Nova Noor', 'Speedy Sid', 'Whizz Wren'];
-const LIVERY_POOL = ['clean', 'racing', 'tri', 'side', 'twotone', 'lower', 'split'];
 
 export function allowed(event, vehicleId) {
   return !event.families || event.families.includes(kinOf(VEHICLE_BY_ID[vehicleId]?.family));
@@ -50,8 +50,8 @@ export function vehicleFor(event, garage) {
 }
 
 /**
- * AI opponents: allowed vehicles close in pace to the player's, in random
- * paint, with friendly names. Deterministic per event + attempt seed.
+ * AI opponents: allowed vehicles close in pace to the player's, each in its
+ * own random look, with friendly names. Deterministic per event + attempt seed.
  */
 export function pickOpponents(event, playerCar, count = 5, seed = 1) {
   const rand = mulberry32(seed * 104729 + event.id.length * 31);
@@ -62,11 +62,10 @@ export function pickOpponents(event, playerCar, count = 5, seed = 1) {
   const pick = (a) => a[Math.floor(rand() * a.length)];
   return Array.from({ length: count }, (_, i) => {
     const { v } = pick(near);
-    const custom = { body: pick(PAINT_SWATCHES), accent: pick(PAINT_SWATCHES), stripe: pick(['#ffffff', '#ffd23f', '#1b1f3b']), livery: pick(LIVERY_POOL), neon: rand() < 0.25 ? pick(NEON_COLOURS.slice(1)) : 'none' };
     // Later events bring upgraded rivals, keeping pace with an upgraded player.
     const lvl = Math.min(UPGRADE_MAX, Math.round(event.need / 4));
     const up = Object.fromEntries(UPGRADES.map((k) => [k, lvl]));
-    return { car: makeVehicle(v.id, custom, up), name: names[i % names.length] };
+    return { car: makeVehicle(v.id, randomLook(v, rand, { calm: true }), up), name: names[i % names.length] };
   });
 }
 

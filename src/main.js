@@ -29,12 +29,16 @@ import { Achievements } from './core/achievements.js';
 import { BadgesScreen } from './ui/badgesScreen.js';
 import { AutoQuality } from './core/autoQuality.js';
 import { SPEED_TO_KMH } from './sim/session.js';
-import { kitSlots } from './data/kits.js';
+import { kitSlots } from './data/looks.js';
+import { Player } from './core/player.js';
+import { newPrizes } from './data/unlocks.js';
+import { hydrateIcons } from './ui/icons.js';
 import { EASIER } from './sim/ai.js';
 import { Profiles, AVATARS } from './core/profiles.js';
 import { ProfilesScreen, MapsScreen, Gate, GrownupScreen } from './ui/homeScreens.js';
 
 const $ = (id) => document.getElementById(id);
+hydrateIcons();
 
 const settings = loadSettings();
 // Built maps are cached: switching back is instant.
@@ -46,6 +50,7 @@ const track = getTrack(trackId);
 // player changes.
 const profiles = new Profiles();
 const garage = new Garage(profiles.storageFor());
+const player = new Player(profiles.storageFor());
 let car = makeVehicle(garage.selected, garage.custom(garage.selected), garage.upgrades(garage.selected));
 const session = new DrivingSession(track, car);
 // Open world (free driving anywhere): built the first time it is chosen.
@@ -271,9 +276,14 @@ function useVehicle(id) {
   controlsEl.style.setProperty('--nitro', `rgb(${nc.join(',')})`);
 }
 
+/** Everything vehicle unlocks can depend on. */
+const unlockCtx = () => ({ points: progress.points, level: player.level, stars: career.totalStars, player, owned: garage.state.owned.length });
+
 const garageScreen = new GarageScreen({
   garage,
   progress,
+  player,
+  unlockCtx,
   click: () => audio.click(),
   sound: (k) => audio.ui(k),
   onPreview: (id) => renderer.setVehicle(makeVehicle(id, garage.custom(id), garage.upgrades(id))),
@@ -440,7 +450,7 @@ function syncGarageStats() {
   for (const u of Object.values(g.upgrades)) for (const lv of Object.values(u)) (bought += lv), (top = Math.max(top, lv));
   achievements.max('upgrades', bought);
   achievements.max('maxUpgrade', top);
-  const styled = Object.entries(g.custom).some(([id, c]) => (c.neon && c.neon !== 'none') || (c.topper && c.topper !== 'none') || kitSlots(VEHICLE_BY_ID[id]).some((s) => c[s] && c[s] !== 'stock' && c[s] !== 'none'));
+  const styled = Object.entries(g.custom).some(([id, c]) => (c.neon && c.neon !== 'none') || (c.livery && c.livery !== 'clean') || kitSlots(VEHICLE_BY_ID[id]).some((s) => c[s] && c[s] !== 'stock' && c[s] !== 'none'));
   if (styled) achievements.max('styled', 1);
 }
 garage.onChange = syncGarageStats;
@@ -489,7 +499,7 @@ const gate = new Gate({ sound: (k) => audio.ui(k) });
 
 /** Point every per-player save at the current profile and reload it. */
 function rebindPlayer() {
-  for (const store of [garage, career, progress, achievements, explore]) {
+  for (const store of [garage, player, career, progress, achievements, explore]) {
     store.storage = profiles.storageFor();
     store.load();
   }
@@ -993,4 +1003,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSe
 if (new URLSearchParams(location.search).has('tune')) mountTuningPanel(car.handling);
 
 // Test/debug hook (read-only use by automated tests).
-window.__pocketRacers = { session, audio, makeVehicle, get free() { return free; }, get worldMode() { return worldMode; }, enterWorld, explore, minimap, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, profiles, gate, startEvent, nextEvent, loadTrack, get trackId() { return trackId; }, get race() { return race; }, get car() { return car; }, get mode() { return mode; } };
+window.__pocketRacers = { player, session, audio, makeVehicle, get free() { return free; }, get worldMode() { return worldMode; }, enterWorld, explore, minimap, openMap, closeMap, input, renderer, settings, loop, garage, garageScreen, progress, career, achievements, profiles, gate, startEvent, nextEvent, loadTrack, get trackId() { return trackId; }, get race() { return race; }, get car() { return car; }, get mode() { return mode; } };
