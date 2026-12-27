@@ -171,6 +171,8 @@ export class FreeSession {
     const superOn = p.superTime > 0;
     const nitro = ((input.nitro && p.nitroFuel > 0) || superOn) && brake === 0 && p.speed >= 0;
     p.nitro = nitro;
+    if (nitro && input.nitro && !p.nitroHeld) this.emit({ type: 'nitro' }); // as in DrivingSession
+    p.nitroHeld = !!input.nitro;
     p.super = superOn;
     p.nitroEmpty = input.nitro && p.nitroFuel <= 0 && !superOn;
     if (nitro && !superOn) p.nitroFuel = Math.max(0, p.nitroFuel - NITRO_DRAIN * (h.nitroDrain ?? 1) * dt);

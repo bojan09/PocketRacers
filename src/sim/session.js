@@ -280,6 +280,9 @@ export class DrivingSession {
     const superOn = p.superTime > 0;
     const nitro = ((input.nitro && p.nitroFuel > 0) || padBoost || superOn) && brake === 0 && p.speed >= 0;
     p.nitro = nitro;
+    // One press, however long: holding an empty tank must not count again.
+    if (nitro && input.nitro && !p.nitroHeld && b.isPlayer) this.emit({ type: 'nitro' });
+    p.nitroHeld = !!input.nitro;
     p.super = superOn;
     p.nitroEmpty = input.nitro && p.nitroFuel <= 0 && !padBoost && !superOn;
     if (nitro && !padBoost && !superOn) p.nitroFuel = Math.max(0, p.nitroFuel - NITRO_DRAIN * (h.nitroDrain ?? 1) * dt);

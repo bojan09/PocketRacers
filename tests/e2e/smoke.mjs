@@ -715,7 +715,7 @@ if (section('stamps')) {
     });
     await page.waitForFunction(() => window.__pocketRacers.mode === 'driving' && window.__pocketRacers.car.id === 'ghost-kei');
     assert.ok(await page.isHidden('#hud-car'));
-    await happen({ type: 'boost' }, { type: 'score', kind: 'star' });
+    await happen({ type: 'nitro' }, { type: 'score', kind: 'star' });
     assert.ok(!(await page.evaluate(() => Object.keys(window.__pocketRacers.player.stamps).some((k) => k.startsWith('ghost-kei')))));
     await home(page);
   });

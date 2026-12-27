@@ -13,7 +13,7 @@ export const GOALS = {
   crash: { icon: 'burst', need: 15, text: 'Knock 15 things over' },
   jump: { icon: 'jump', need: 3, text: 'Jump 3 times' },
   honk: { icon: 'horn', need: 10, text: 'Honk 10 times' },
-  boost: { icon: 'bolt', need: 5, text: 'Drive over 5 boost pads' },
+  nitro: { icon: 'bolt', need: 10, text: 'Press nitro 10 times' },
   flag: { icon: 'flag', need: 2, text: 'Reach the finish twice' },
 };
 
@@ -21,14 +21,14 @@ const SPECIAL = {
   crash: ['monster', 'rig', 'muscle', 'musclecar', 'offroad', 'pickup', 'suv'],
   jump: ['jeep', 'rally', 'bike', 'hatch', 'sports', 'drift'],
   honk: ['bus', 'truck', 'tractor', 'city', 'vintage', 'classic', 'oddball'],
-  boost: ['race', 'supercar', 'hypercar', 'concept', 'experimental'],
+  nitro: ['race', 'supercar', 'hypercar', 'concept', 'experimental'],
 };
 const OF_FAMILY = Object.fromEntries(Object.entries(SPECIAL).flatMap(([kind, families]) => families.map((f) => [f, kind])));
 
 /** The three goals of a vehicle, in the order they are shown. */
 export const goalKinds = (v) => ['star', OF_FAMILY[v.family], 'flag'];
 
-const BY_EVENT = new Map(Object.entries({ takedown: 'crash', honk: 'honk', boost: 'boost', finish: 'flag', flagFinish: 'flag' }));
+const BY_EVENT = new Map(Object.entries({ takedown: 'crash', honk: 'honk', nitro: 'nitro', finish: 'flag', flagFinish: 'flag' }));
 const BY_SCORE = new Map(Object.entries({ star: 'star', smash: 'crash', prop: 'crash', jump: 'jump', trick: 'jump' }));
 
 /** Which goal a gameplay event counts toward, or null. */

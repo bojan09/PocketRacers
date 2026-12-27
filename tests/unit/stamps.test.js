@@ -2,8 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GOALS, addTo, stampsOf, goalKind, goalKinds, goldCount, isGold } from '../../src/data/stamps.js';
-import { VEHICLES, VEHICLE_BY_ID, resolveLook } from '../../src/data/vehicles.js';
+import { VEHICLES, VEHICLE_BY_ID, makeVehicle, resolveLook } from '../../src/data/vehicles.js';
 import { FINISHES, cleanLook, randomLook } from '../../src/data/looks.js';
+import { DrivingSession } from '../../src/sim/session.js';
+import { buildTrack3D } from '../../src/world/track3d.js';
+import { TRACK_BY_ID } from '../../src/data/tracks/index.js';
 import { ICONS } from '../../src/ui/icons.js';
 import { mulberry32 } from '../../src/core/util.js';
 import { Player } from '../../src/core/player.js';
@@ -34,7 +37,7 @@ test('every vehicle has three different goals: stars, one of its own, and the fl
     assert.equal(kinds[2], 'flag');
     special.add(kinds[1]);
   }
-  assert.deepEqual([...special].sort(), ['boost', 'crash', 'honk', 'jump']);
+  assert.deepEqual([...special].sort(), ['crash', 'honk', 'jump', 'nitro']);
   for (const g of Object.values(GOALS)) assert.ok(ICONS.includes(g.icon) && g.need > 0 && g.text);
 });
 
@@ -47,12 +50,32 @@ test('what happens on the road counts toward the right goal, once', () => {
   assert.equal(goalKind({ type: 'score', kind: 'jump' }), 'jump');
   assert.equal(goalKind({ type: 'score', kind: 'trick' }), 'jump');
   assert.equal(goalKind({ type: 'honk' }), 'honk');
-  assert.equal(goalKind({ type: 'boost' }), 'boost');
+  assert.equal(goalKind({ type: 'nitro' }), 'nitro');
   assert.equal(goalKind({ type: 'finish', place: 6 }), 'flag', 'any place will do');
   assert.equal(goalKind({ type: 'flagFinish' }), 'flag');
   assert.equal(goalKind({ type: 'eliminated' }), null);
   assert.equal(goalKind({ type: 'constructor' }), null);
   assert.equal(goalKind({ type: 'score', kind: 'constructor' }), null);
+});
+
+test('one press of nitro is one, however long it is held', () => {
+  const s = new DrivingSession(buildTrack3D(TRACK_BY_ID['sunny-valley']), makeVehicle('bolt'), { trafficCount: 0 });
+  let n = 0;
+  const drive = (nitro, seconds) => {
+    for (let t = 0; t < seconds; t += 1 / 120) {
+      s.step(1 / 120, { steer: 0, analog: false, throttle: 1, brake: 0, nitro });
+      n += s.events.filter((e) => e.type === 'nitro').length;
+      s.events.length = 0;
+    }
+  };
+  drive(false, 1);
+  assert.equal(n, 0);
+  drive(true, 20);
+  assert.equal(n, 1);
+  s.player.nitroFuel = 1;
+  drive(false, 0.2);
+  drive(true, 0.2);
+  assert.equal(n, 2);
 });
 
 test('counts stop at the goal and ignore goals the vehicle does not have', () => {
