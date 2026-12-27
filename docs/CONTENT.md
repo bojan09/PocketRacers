@@ -207,3 +207,31 @@ Also: Free Roam on every layout, Island and Big Land, and the championships.
 | Pro Cup | 13 | 4 |
 | Endurance Cup | 16 | 3 |
 | Elite Cup | 21 | 5 |
+
+## Seasonal events
+
+Fifteen stars each season; next year starts from none, prizes already won stay.
+
+### Fright Nights (17 October to 2 November)
+
+| Run | Track | Mode |
+|---|---|---|
+| Lantern Run | Autumn Woods | Race |
+| Haunted Jungle | Waterfall Climb | Race |
+| Ghost Town Riot | Dead Man’s Gulch | Takedown Rush |
+| Spectre Slide | Edelweiss Pass | Drift Challenge |
+| Last One Awake | Shibuya Slide | Knockout |
+
+Prizes: 3 stars: 2,500 credits; 6 stars: Jack-o’-lantern sticker; 9 stars: Bats pattern; 12 stars: Cauldron sticker; 15 stars: 15,000 credits.
+
+### Winter Lights (12 December to 6 January)
+
+| Run | Track | Mode |
+|---|---|---|
+| Frozen Lagoon | Lagoon Loop | Race |
+| Present Rush | Snowy Peaks | Race |
+| Tokyo in White | Shibuya Slide | Drift Challenge |
+| Snowball Fight | Edelweiss Pass | Takedown Rush |
+| White Canyon | Canyon Wall | Knockout |
+
+Prizes: 3 stars: 2,500 credits; 6 stars: Snowman sticker; 9 stars: Knitted jumper pattern; 12 stars: Gingerbread sticker; 15 stars: 15,000 credits.

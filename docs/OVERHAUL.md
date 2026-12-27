@@ -91,11 +91,18 @@ Found and fixed while building and testing:
 - [x] Unit and browser tests cover every vehicle, world, layout and mode
 - [ ] Real phones: not tested (needs a person with devices)
 
+### 10. After the overhaul
+- [x] First drive: learn four moves on the road, win a first vehicle
+- [x] Performance and crash log on the device, shared only by hand
+- [x] Device speed check before the first drive (Auto graphics)
+- [x] Backup and restore as a file or a code, with undo
+- [x] Seasonal events by calendar date: Fright Nights, Winter Lights
+
 ## Verification
 
 Headless Chromium with software rendering, in this repository's tests:
 
-- Unit tests: 231 of 231 pass.
+- Unit tests: 255 of 255 pass.
 - Every world: six events listed, all three layouts raced with five rivals.
 - All ten modes, a full championship and Free Roam played to their results.
 - All 171 vehicles loaded, selected, drawn and driven.
@@ -124,6 +131,8 @@ vehicle packs load only when used.
 
 ## Known limits
 
-- Frame rate, heat and touch feel on real phones are unmeasured.
+- Frame rate, heat and touch feel on real phones are unmeasured. The
+  performance log in Settings collects the numbers: drive, then Share report.
+- Seasonal events follow the device's clock; changing it opens them early.
 - The first download is larger than before (see above).
 - Sound was checked for signal and errors, not judged by ear.

@@ -7,6 +7,8 @@ services, no ads, no purchases.
 
 ## What is in it
 
+- **First drive**: a new player presses one button and is on the road. Steer,
+  nitro, drift and takedown are taught by doing them; the drive wins a vehicle.
 - **171 vehicles**: 71 originals and 100 modelled in Blender, in 12 classes
   and five rarities, each with its own body, handling and engine voice.
 - **10 worlds with three layouts each** (plus the nine original maps and two
@@ -17,10 +19,19 @@ services, no ads, no purchases.
   Stunt Challenge, and also seven championships and Free Roam.
 - **Progression**: driver levels open worlds, credits buy vehicles, and 20
   vehicles can only be won. Daily and weekly goals, an event of the day,
-  records, win streaks and 68 badges.
-- **Garage**: 41 rims, 16 tyres, 9 paint finishes, 45 patterns, 73 stickers,
-  bolt-on parts, a random-look button, favourites, filters and comparison.
+  records, win streaks and 69 badges.
+- **Seasonal events**: Fright Nights (17 October to 2 November) and Winter
+  Lights (12 December to 6 January). The device's calendar opens them, so they
+  need no server. Rules and dates: `src/data/seasons.js`.
+- **Garage**: 41 rims, 16 tyres, 9 paint finishes, 45 patterns, 73 stickers
+  (plus two patterns and four stickers won in seasonal events), bolt-on parts, a random-look button, favourites, filters and comparison.
 - **Little Driver**: driving help for small children, chosen per player.
+- **Backup**: every player's progress as a file or a code, restored on any
+  device. Saves live in the browser only, and Safari can clear them after about
+  a week without a visit unless the game is on the home screen.
+- **Performance log** (Settings): frame rate and errors of the last drives, and
+  drives that ended in a crash. It stays on the device; "Share report" makes a
+  text to send. Auto graphics times the device before the first drive.
 
 Full lists: [docs/CONTENT.md](docs/CONTENT.md). What the overhaul changed and
 how it was checked: [docs/OVERHAUL.md](docs/OVERHAUL.md). Older phases:
